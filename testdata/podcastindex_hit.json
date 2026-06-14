@@ -1,0 +1,12 @@
+{
+  "status": true,
+  "feeds": [
+    {
+      "id": 1234567,
+      "url": "https://feeds.simplecast.com/54nAGcIl"
+    }
+  ],
+  "count": 1,
+  "query": "https://open.spotify.com/episode/4rOoJ6Egrf8K2IrywzwOMk",
+  "description": "OK"
+}

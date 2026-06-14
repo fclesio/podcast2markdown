@@ -1,0 +1,21 @@
+# binary
+podcast2markdown
+
+# generated output
+podcast2markdown-output/
+output/
+
+# whisper.cpp source tree
+vendor/whisper.cpp/
+
+# temp audio files
+*.wav
+
+# macOS
+.DS_Store
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# planning / scratch files
+PLAN.md

@@ -1,0 +1,45 @@
+version: 2
+
+builds:
+  - builder: prebuilt
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - arm64
+      - amd64
+    prebuilt:
+      path: "podcast2markdown_{{ .Os }}_{{ .Arch }}"
+
+archives:
+  - format: tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+      - "^ci:"
+
+brews:
+  - name: podcast2markdown
+    repository:
+      owner: fclesio
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    homepage: "https://github.com/fclesio/podcast2markdown"
+    description: "Transcribe YouTube videos and podcast episodes to Markdown"
+    license: "MIT"
+    install: |
+      bin.install "podcast2markdown"
+    test: |
+      system "#{bin}/podcast2markdown", "--version"

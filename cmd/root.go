@@ -1,0 +1,646 @@
+package cmd
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/fclesio/podcast2markdown/internal/audio"
+	"github.com/fclesio/podcast2markdown/internal/captions"
+	"github.com/fclesio/podcast2markdown/internal/config"
+	"github.com/fclesio/podcast2markdown/internal/content"
+	"github.com/fclesio/podcast2markdown/internal/id3"
+	"github.com/fclesio/podcast2markdown/internal/llm"
+	"github.com/fclesio/podcast2markdown/internal/metadata"
+	"github.com/fclesio/podcast2markdown/internal/model"
+	"github.com/fclesio/podcast2markdown/internal/renderer"
+	"github.com/fclesio/podcast2markdown/internal/resolver"
+	"github.com/fclesio/podcast2markdown/internal/transcriber"
+	"github.com/spf13/cobra"
+)
+
+var version = "dev"
+
+const (
+	defaultOutputDir = "./podcast2markdown-output"
+	envOutputDir     = "PODCAST2MARKDOWN_OUTPUT"
+	defaultModelPath = "vendor/whisper.cpp/models/ggml-base.bin"
+)
+
+var (
+	flagModel          string
+	flagLang           string
+	flagOutput         string
+	flagSaveMedia      bool
+	flagDownloadVideo  bool
+	flagNoTimestamps   bool
+	flagBlockWords     int
+	flagLLM            string
+	flagLLMConcurrency int
+	flagVerbose        bool
+	flagRSS            string
+	flagForceWhisper   bool
+)
+
+var (
+	reYouTube = regexp.MustCompile(`(?i)(youtu\.be/|youtube\.com/(watch|shorts|live|embed))`)
+	reSpotify = regexp.MustCompile(`open\.spotify\.com/episode/([A-Za-z0-9]+)`)
+)
+
+func Execute() {
+	if err := rootCmd.Execute(); err != nil {
+		os.Exit(1)
+	}
+}
+
+var rootCmd = &cobra.Command{
+	Use:     "podcast2markdown <URL|FILE>",
+	Short:   "Transcribe YouTube videos and podcast episodes to Markdown",
+	Version: version,
+	Args:    cobra.ExactArgs(1),
+	RunE:    run,
+}
+
+func init() {
+	rootCmd.Flags().StringVar(&flagModel, "model",
+		defaultModelPath, "ggml whisper model path (auto-downloaded on first run when default)")
+	rootCmd.Flags().StringVar(&flagLang, "lang", "",
+		"Language override: en, pt, de, auto (default: detected)")
+	rootCmd.Flags().StringVarP(&flagOutput, "output", "o", "",
+		"Output directory (default ./podcast2markdown-output/ or $PODCAST2MARKDOWN_OUTPUT)")
+	rootCmd.Flags().BoolVar(&flagSaveMedia, "save-media", false,
+		"Keep downloaded media: Spotify -> episode.mp3, YouTube -> audio, local -> copy of input")
+	rootCmd.Flags().BoolVar(&flagDownloadVideo, "download-video", false,
+		"Download and save video.mp4 for YouTube (independent of --save-media)")
+	rootCmd.Flags().BoolVar(&flagNoTimestamps, "no-timestamps", false,
+		"Omit [HH:MM:SS] from transcript paragraph headers")
+	rootCmd.Flags().IntVar(&flagBlockWords, "block-words", 200,
+		"Target words per paragraph (default 200)")
+	rootCmd.Flags().StringVar(&flagLLM, "llm", "",
+		"Ollama model name to clean transcript (e.g. llama3.2:3b). Off by default.")
+	rootCmd.Flags().IntVar(&flagLLMConcurrency, "llm-concurrency", 4,
+		"Parallel LLM calls for transcript cleaning")
+	rootCmd.Flags().BoolVarP(&flagVerbose, "verbose", "V", false,
+		"Show ffmpeg, whisper, yt-dlp details")
+	rootCmd.Flags().StringVar(&flagRSS, "rss", "",
+		"RSS feed URL (REQUIRED for Spotify episodes)")
+	rootCmd.Flags().BoolVar(&flagForceWhisper, "force-whisper", false,
+		"Always use whisper, even if YouTube captions are available")
+}
+
+func resolveOutputBase() string {
+	if flagOutput != "" {
+		return flagOutput
+	}
+	if v := os.Getenv(envOutputDir); v != "" {
+		return v
+	}
+	cfg := config.Load()
+	if cfg.DefaultOutputDir != "" {
+		return cfg.DefaultOutputDir
+	}
+	// First run: prompt when stdin and stderr are both TTYs.
+	if isTTY(os.Stdin) && isTTY(os.Stderr) {
+		dir := config.PromptOutputDir(defaultOutputDir)
+		cfg.DefaultOutputDir = dir
+		_ = config.Save(cfg)
+		return dir
+	}
+	return defaultOutputDir
+}
+
+func run(cmd *cobra.Command, args []string) error {
+	input := args[0]
+
+	base := resolveOutputBase()
+	if flagOutput == "" && os.Getenv(envOutputDir) == "" {
+		fmt.Fprintf(os.Stderr, "output -> %s/ (override with -o or $%s)\n", base, envOutputDir)
+	}
+
+	input = resolver.ExpandYouTubeURL(input)
+
+	switch {
+	case reYouTube.MatchString(input):
+		return runYouTube(input, base)
+	case reSpotify.MatchString(input):
+		return runSpotify(input, base)
+	case strings.HasPrefix(input, "http://") || strings.HasPrefix(input, "https://"):
+		return fmt.Errorf("bare HTTP URL not supported. For Spotify episodes, use a Spotify URL with --rss <feed-url>. For RSS feeds without a Spotify URL, use a Spotify episode link or process the MP3 locally.")
+	default:
+		if _, err := os.Stat(input); err == nil {
+			return runLocalFile(input, base)
+		}
+		return fmt.Errorf("unrecognized input: %q — provide a YouTube URL, Spotify episode URL, local audio file path, or bare YouTube video ID", input)
+	}
+}
+
+// runYouTube handles any youtube.com or youtu.be URL.
+func runYouTube(videoURL, base string) error {
+	if err := resolver.CheckYtDlp(); err != nil {
+		return err
+	}
+
+	p := newProgress("fetch")
+	p.set("youtube metadata")
+	item, hasCaptions, err := resolver.YouTubeMeta(videoURL)
+	if err != nil {
+		p.fail()
+		return fmt.Errorf("YouTube metadata: %w", err)
+	}
+	if flagLang != "" {
+		item.Language = flagLang
+	}
+	p.done(item.Title)
+
+	outDir := filepath.Join(base, sanitizePath(item.Title))
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		return fmt.Errorf("create output dir: %w", err)
+	}
+
+	var segments []transcriber.Segment
+	if hasCaptions && !flagForceWhisper {
+		p := newProgress("captions")
+		p.set("downloading")
+		lang := item.Language
+		if lang == "" {
+			lang = "en"
+		}
+		srtPath, err := resolver.DownloadCaptions(videoURL, outDir, lang)
+		if err == nil {
+			data, rerr := os.ReadFile(srtPath)
+			if rerr == nil {
+				segments, _ = captions.ParseSRT(string(data))
+				os.Remove(srtPath)
+				item.CaptionsUsed = true
+				p.done(fmt.Sprintf("%d segments", len(segments)))
+			} else {
+				p.fail()
+			}
+		} else {
+			p.set("unavailable, falling back to whisper")
+			p.fail()
+		}
+	}
+
+	if flagDownloadVideo {
+		p := newProgress("download")
+		p.set("video.mp4")
+		dst := filepath.Join(outDir, "video.mp4")
+		if err := resolver.DownloadYTVideo(videoURL, dst, verboseWriter()); err != nil {
+			p.fail()
+			return fmt.Errorf("download video: %w", err)
+		}
+		p.done("saved")
+	}
+
+	if len(segments) == 0 {
+		mediaPath, cleanup, err := downloadYouTubeMedia(videoURL, outDir)
+		if err != nil {
+			return err
+		}
+		if flagSaveMedia {
+			stderr := verboseWriter()
+			_ = id3.Write(mediaPath, item)
+			_, _ = audio.EmbedM4AMetadata(mediaPath, item, stderr)
+		}
+		segments, err = transcribeAudio(mediaPath, item.Language)
+		if err != nil {
+			return err
+		}
+		cleanup()
+	}
+
+	return finalise(item, segments, outDir)
+}
+
+// downloadYouTubeMedia downloads either video.mp4 (save-media) or temp audio.
+// Returns (path, cleanupFn, err).
+func downloadYouTubeMedia(videoURL, outDir string) (string, func(), error) {
+	p := newProgress("download")
+	if flagSaveMedia {
+		p.set("video.mp4")
+		dst := filepath.Join(outDir, "video.mp4")
+		if err := resolver.DownloadYTVideo(videoURL, dst, verboseWriter()); err != nil {
+			p.fail()
+			return "", nil, fmt.Errorf("download video: %w", err)
+		}
+		p.done("saved")
+		return dst, func() {}, nil
+	}
+	p.set("audio (temp)")
+	tmpPath, err := resolver.DownloadYTAudio(videoURL, outDir, verboseWriter())
+	if err != nil {
+		p.fail()
+		return "", nil, fmt.Errorf("download audio: %w", err)
+	}
+	p.done("ready")
+	return tmpPath, func() { os.Remove(tmpPath) }, nil
+}
+
+// runSpotify enforces --rss requirement and processes via RSS.
+func runSpotify(spotifyURL, base string) error {
+	if flagRSS == "" {
+		return fmt.Errorf("Spotify needs --rss <feed-url>. Find feed at the show page (Apple Podcasts, podcastindex.org, or the show's website).")
+	}
+
+	m := reSpotify.FindStringSubmatch(spotifyURL)
+	if len(m) < 2 {
+		return fmt.Errorf("not a valid Spotify episode URL: %s", spotifyURL)
+	}
+	episodeID := m[1]
+
+	p := newProgress("fetch")
+	p.set("spotify title")
+	episodeTitle := scrapeSpotifyTitle(spotifyURL)
+	if episodeTitle != "" {
+		p.set(fmt.Sprintf("matched %q", episodeTitle))
+	}
+	p.set("RSS")
+	item, err := resolver.FetchAndMatch(flagRSS, episodeTitle, time.Time{})
+	if err != nil {
+		p.fail()
+		if _, ok := err.(*resolver.ErrNoEnclosure); ok {
+			return fmt.Errorf("episode found but RSS feed has no audio enclosure")
+		}
+		return fmt.Errorf("RSS: %w", err)
+	}
+	item.SpotifyID = episodeID
+	item.SpotifyURL = spotifyURL
+	item.RSSURL = flagRSS
+	if flagLang != "" {
+		item.Language = flagLang
+	}
+	p.done(item.Title)
+
+	return runPodcastItem(item, base)
+}
+
+// runPodcastItem handles download + transcription for a resolved podcast item.
+func runPodcastItem(item *content.Item, base string) error {
+	outDir := filepath.Join(base, sanitizePath(item.ShowName+"_"+item.Title))
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		return fmt.Errorf("create output dir: %w", err)
+	}
+
+	mediaPath := filepath.Join(outDir, "episode.mp3")
+	p := newProgress("download")
+	p.set(filepath.Base(mediaPath))
+	if err := downloadEnclosure(item.EnclosureURL, mediaPath, p); err != nil {
+		p.fail()
+		return fmt.Errorf("download audio: %w", err)
+	}
+	p.done("saved")
+
+	if flagSaveMedia {
+		stderr := verboseWriter()
+		_ = id3.Write(mediaPath, item)
+		_, _ = audio.EmbedM4AMetadata(mediaPath, item, stderr)
+	}
+
+	segments, err := transcribeAudio(mediaPath, item.Language)
+	if err != nil {
+		return err
+	}
+
+	if !flagSaveMedia {
+		os.Remove(mediaPath)
+	}
+
+	return finalise(item, segments, outDir)
+}
+
+// runLocalFile transcribes a local audio file.
+func runLocalFile(filePath, base string) error {
+	abs, err := filepath.Abs(filePath)
+	if err != nil {
+		return err
+	}
+	titleBase := strings.TrimSuffix(filepath.Base(filePath), filepath.Ext(filePath))
+	item := &content.Item{
+		Type:  content.TypeLocal,
+		Title: titleBase,
+	}
+	if flagLang != "" {
+		item.Language = flagLang
+	}
+
+	outDir := filepath.Join(base, sanitizePath(titleBase))
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		return fmt.Errorf("create output dir: %w", err)
+	}
+
+	if flagSaveMedia {
+		dst := filepath.Join(outDir, filepath.Base(filePath))
+		if dst != abs {
+			if err := copyFile(abs, dst); err != nil {
+				return fmt.Errorf("copy media: %w", err)
+			}
+		}
+	}
+
+	segments, err := transcribeAudio(filePath, item.Language)
+	if err != nil {
+		return err
+	}
+
+	return finalise(item, segments, outDir)
+}
+
+// ensureModel auto-downloads the default whisper model if missing.
+// No-op when --model points to a non-default path.
+func ensureModel() error {
+	if flagModel != defaultModelPath {
+		if _, err := os.Stat(flagModel); err != nil {
+			return fmt.Errorf("model not found at %s: %w", flagModel, err)
+		}
+		return nil
+	}
+	if fi, err := os.Stat(flagModel); err == nil && fi.Size() == model.Size {
+		return nil
+	}
+	p := newProgress("model")
+	p.set("downloading ggml-base.bin")
+	err := model.EnsureBaseModel(flagModel, func(written, total int64) {
+		p.set(fmt.Sprintf("ggml-base.bin %d/%d MB", written/1024/1024, total/1024/1024))
+	})
+	if err != nil {
+		p.fail()
+		return fmt.Errorf("model download: %w", err)
+	}
+	p.done("ready")
+	return nil
+}
+
+// transcribeAudio converts to WAV and runs whisper.
+func transcribeAudio(audioPath, lang string) ([]transcriber.Segment, error) {
+	if err := ensureModel(); err != nil {
+		return nil, err
+	}
+	p := newProgress("transcribe")
+	p.set("wav")
+	stderr := verboseWriter()
+	wavPath, err := audio.ToWAV(audioPath, stderr)
+	if err != nil {
+		p.fail()
+		return nil, fmt.Errorf("convert to WAV: %w", err)
+	}
+	defer os.Remove(wavPath)
+
+	if lang == "" {
+		lang = "auto"
+	}
+	p.set(fmt.Sprintf("whisper (%s, %s)", lang, filepath.Base(flagModel)))
+	segments, err := transcriber.Transcribe(flagModel, wavPath, lang, flagVerbose)
+	if err != nil {
+		p.fail()
+		return nil, fmt.Errorf("transcribe: %w", err)
+	}
+	p.done(fmt.Sprintf("%d segments", len(segments)))
+	return segments, nil
+}
+
+// finalise renders transcript + metadata.
+func finalise(item *content.Item, segments []transcriber.Segment, outDir string) error {
+	p := newProgress("render")
+	opts := renderer.Options{
+		NoTimestamps:     flagNoTimestamps,
+		BlockWords:       flagBlockWords,
+		CleanConcurrency: flagLLMConcurrency,
+	}
+	if flagLLM != "" {
+		model := flagLLM
+		opts.CleanFn = func(text string) string {
+			cleaned, cerr := llm.Clean(model, "", text)
+			if cerr != nil {
+				return text
+			}
+			return cleaned
+		}
+	}
+	md := renderer.Render(item, segments, opts)
+	mdPath := filepath.Join(outDir, "transcript.md")
+	if err := os.WriteFile(mdPath, []byte(md), 0644); err != nil {
+		p.fail()
+		return fmt.Errorf("write transcript: %w", err)
+	}
+
+	mf := metadata.Build(item, segments, filepath.Base(flagModel))
+	if err := metadata.Write(outDir, mf); err != nil {
+		p.fail()
+		return fmt.Errorf("write metadata.json: %w", err)
+	}
+	p.done(mdPath)
+	fmt.Fprintf(os.Stderr, "run /pod2md %s to summarise\n", mdPath)
+	return nil
+}
+
+// downloadEnclosure streams an RSS enclosure URL to dest with retries + progress.
+func downloadEnclosure(url, dest string, p *progress) error {
+	const maxAttempts = 3
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if attempt > 1 {
+			p.set(fmt.Sprintf("retry %d/%d", attempt, maxAttempts))
+			time.Sleep(time.Duration(attempt*2) * time.Second)
+		}
+		err := downloadFileTo(url, dest, p)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+	}
+	return fmt.Errorf("after %d attempts: %w", maxAttempts, lastErr)
+}
+
+func downloadFileTo(url, dest string, p *progress) error {
+	resp, err := http.Get(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	f, err := os.Create(dest)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	total := resp.ContentLength
+	var written int64
+	buf := make([]byte, 64*1024)
+	lastReport := time.Now()
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := f.Write(buf[:n]); werr != nil {
+				return werr
+			}
+			written += int64(n)
+			if time.Since(lastReport) > 200*time.Millisecond {
+				if total > 0 {
+					p.set(fmt.Sprintf("%d/%d MB", written/1024/1024, total/1024/1024))
+				} else {
+					p.set(fmt.Sprintf("%d MB", written/1024/1024))
+				}
+				lastReport = time.Now()
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return rerr
+		}
+	}
+	return nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	_, err = io.Copy(out, in)
+	return err
+}
+
+func sanitizePath(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(r)
+		case r == ' ' || r == '-' || r == '_':
+			b.WriteRune('_')
+		}
+	}
+	out := b.String()
+	if len(out) > 180 {
+		out = out[:180]
+	}
+	return strings.Trim(out, "_")
+}
+
+// scrapeSpotifyTitle fetches the Spotify episode page and extracts <title>.
+func scrapeSpotifyTitle(spotifyURL string) string {
+	client := &http.Client{Timeout: 10 * time.Second}
+	req, err := http.NewRequest("GET", spotifyURL, nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+
+	body := make([]byte, 64*1024)
+	n, _ := resp.Body.Read(body)
+	html := string(body[:n])
+
+	start := strings.Index(html, "<title>")
+	if start == -1 {
+		return ""
+	}
+	rest := html[start+len("<title>"):]
+	end := strings.Index(rest, "</title>")
+	if end == -1 {
+		return ""
+	}
+	title := strings.TrimSpace(rest[:end])
+	for _, suffix := range []string{" | Podcast on Spotify", " | Spotify"} {
+		if idx := strings.LastIndex(title, suffix); idx != -1 {
+			title = title[:idx]
+		}
+	}
+	return strings.TrimSpace(title)
+}
+
+func verboseWriter() io.Writer {
+	if flagVerbose {
+		return os.Stderr
+	}
+	return io.Discard
+}
+
+// --- progress (single-line carriage-return) ---
+
+type progress struct {
+	phase string
+	start time.Time
+	tty   bool
+	last  string
+}
+
+func isTTY(f *os.File) bool {
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return (fi.Mode() & os.ModeCharDevice) != 0
+}
+
+func newProgress(phase string) *progress {
+	tty := !flagVerbose && isTTY(os.Stderr)
+	p := &progress{phase: phase, start: time.Now(), tty: tty}
+	p.set("...")
+	return p
+}
+
+func (p *progress) set(detail string) {
+	if p == nil {
+		return
+	}
+	elapsed := time.Since(p.start).Round(time.Second)
+	msg := fmt.Sprintf("[%s] %s (%s)", p.phase, detail, elapsed)
+	if p.tty {
+		pad := ""
+		if n := len(p.last) - len(msg); n > 0 {
+			pad = strings.Repeat(" ", n)
+		}
+		fmt.Fprintf(os.Stderr, "\r%s%s", msg, pad)
+	} else {
+		fmt.Fprintln(os.Stderr, msg)
+	}
+	p.last = msg
+}
+
+func (p *progress) done(detail string) {
+	if p == nil {
+		return
+	}
+	elapsed := time.Since(p.start).Round(time.Second)
+	msg := fmt.Sprintf("[%s] %s (%s)", p.phase, detail, elapsed)
+	if p.tty {
+		pad := ""
+		if n := len(p.last) - len(msg); n > 0 {
+			pad = strings.Repeat(" ", n)
+		}
+		fmt.Fprintf(os.Stderr, "\r%s%s\n", msg, pad)
+	} else {
+		fmt.Fprintln(os.Stderr, msg)
+	}
+}
+
+func (p *progress) fail() {
+	if p == nil {
+		return
+	}
+	if p.tty {
+		fmt.Fprintln(os.Stderr)
+	}
+}

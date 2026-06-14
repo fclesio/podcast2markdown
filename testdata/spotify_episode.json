@@ -1,0 +1,29 @@
+{
+  "id": "4rOoJ6Egrf8K2IrywzwOMk",
+  "name": "The Art of Clear Thinking",
+  "description": "In this episode, Shane Parrish sits down with author and investor Morgan Housel to discuss the psychology of money, long-term thinking, and why smart people make bad financial decisions.",
+  "duration_ms": 4354000,
+  "language": "en",
+  "release_date": "2026-05-01",
+  "explicit": false,
+  "external_urls": {
+    "spotify": "https://open.spotify.com/episode/4rOoJ6Egrf8K2IrywzwOMk"
+  },
+  "images": [
+    { "url": "https://i.scdn.co/image/ep312large.jpg", "height": 640, "width": 640 },
+    { "url": "https://i.scdn.co/image/ep312small.jpg", "height": 300, "width": 300 }
+  ],
+  "show": {
+    "name": "The Knowledge Project with Shane Parrish",
+    "publisher": "Farnam Street",
+    "external_urls": {
+      "spotify": "https://open.spotify.com/show/1VXcH8QHkjRcTCEd88U3ti"
+    },
+    "external_ids": {
+      "rss": "https://feeds.simplecast.com/54nAGcIl"
+    },
+    "images": [
+      { "url": "https://i.scdn.co/image/showlarge.jpg", "height": 640, "width": 640 }
+    ]
+  }
+}

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"
+  xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
+  xmlns:podcast="https://podcastindex.org/namespace/1.0">
+  <channel>
+    <title>The Knowledge Project</title>
+    <link>https://fs.blog/knowledge-project-podcast/</link>
+    <description>Exploring the frameworks, models, and mental tools that help us make better decisions.</description>
+    <language>en</language>
+    <itunes:author>Shane Parrish</itunes:author>
+    <itunes:owner>
+      <itunes:name>Farnam Street</itunes:name>
+      <itunes:email>podcast@fs.blog</itunes:email>
+    </itunes:owner>
+    <itunes:image href="https://example.com/show-cover.jpg"/>
+
+    <item>
+      <title>The Art of Clear Thinking</title>
+      <guid isPermaLink="false">knowledgeproject-ep312</guid>
+      <description><![CDATA[In this episode, Shane Parrish sits down with author and investor Morgan Housel to discuss the psychology of money, long-term thinking, and why smart people make bad financial decisions.
+
+Links: <a href="https://morganhousel.com">Morgan Housel</a>]]></description>
+      <pubDate>Thu, 01 May 2026 08:00:00 +0000</pubDate>
+      <enclosure url="https://cdn.simplecast.com/audio/episode312.mp3" length="102400000" type="audio/mpeg"/>
+      <itunes:duration>1:12:34</itunes:duration>
+      <itunes:season>1</itunes:season>
+      <itunes:episode>312</itunes:episode>
+      <itunes:episodeType>full</itunes:episodeType>
+      <itunes:explicit>no</itunes:explicit>
+      <itunes:image href="https://example.com/ep312-cover.jpg"/>
+      <itunes:keywords>mental models, money, decisions, psychology</itunes:keywords>
+      <podcast:chapters url="https://example.com/ep312-chapters.json" type="application/json+chapters"/>
+    </item>
+
+    <item>
+      <title>How to Think Better</title>
+      <guid isPermaLink="false">knowledgeproject-ep311</guid>
+      <description>A deep dive into cognitive biases and how to overcome them.</description>
+      <pubDate>Thu, 24 Apr 2026 08:00:00 +0000</pubDate>
+      <enclosure url="https://cdn.simplecast.com/audio/episode311.mp3" length="95000000" type="audio/mpeg"/>
+      <itunes:duration>1:05:20</itunes:duration>
+      <itunes:episode>311</itunes:episode>
+    </item>
+  </channel>
+</rss>

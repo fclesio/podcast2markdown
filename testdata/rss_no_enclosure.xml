@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>Example Podcast</title>
+    <language>en</language>
+    <item>
+      <title>Episode Without Enclosure</title>
+      <guid isPermaLink="false">ep-no-enclosure</guid>
+      <description>This episode has no audio file in the RSS feed.</description>
+      <pubDate>Mon, 01 Jan 2026 00:00:00 +0000</pubDate>
+    </item>
+  </channel>
+</rss>
