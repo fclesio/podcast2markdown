@@ -98,7 +98,7 @@ Input is auto-detected:
 | Input | Detected as |
 |---|---|
 | `https://youtube.com/watch?v=...` / `https://youtu.be/...` | YouTube video |
-| `https://open.spotify.com/episode/...` (requires `--rss`) | Spotify podcast episode |
+| `https://open.spotify.com/episode/...` (RSS auto-discovered) | Spotify podcast episode |
 | `./episode.mp3` (local file path) | Local audio file |
 
 ---
@@ -125,7 +125,13 @@ Input is auto-detected:
 
 ### Spotify podcast episode
 
-`--rss <feed-url>` is **required** for Spotify. Find the feed at the show page on Apple Podcasts, podcastindex.org, or the show's website.
+The RSS feed is **auto-discovered** via the keyless iTunes Search API — no API key, no manual step. Just pass the episode URL:
+
+```bash
+./podcast2markdown "https://open.spotify.com/episode/26oID8OpccbtqB5Ai98Wme"
+```
+
+If auto-discovery fails (obscure show, or title not on Apple Podcasts), override the feed with `--rss <feed-url>`. Find it at the show page on Apple Podcasts, podcastindex.org, or the show's website:
 
 ```bash
 ./podcast2markdown "https://open.spotify.com/episode/26oID8OpccbtqB5Ai98Wme" \
@@ -136,7 +142,6 @@ Keep `episode.mp3` after transcription:
 
 ```bash
 ./podcast2markdown "https://open.spotify.com/episode/26oID8OpccbtqB5Ai98Wme" \
-  --rss "https://feeds.megaphone.fm/modernwisdom" \
   --save-media
 ```
 
@@ -171,7 +176,7 @@ The LLM fixes punctuation, capitalisation, and removes filler words. Supports En
 | `--save-media` | `false` | Keep downloaded media (Spotify→`episode.mp3`, YouTube→`video.mp4`, local→copy of input) |
 | `--no-timestamps` | `false` | Omit `[HH:MM:SS]` from transcript paragraphs |
 | `--block-words` | `200` | Target words per paragraph |
-| `--rss` | — | RSS feed URL (REQUIRED for Spotify) |
+| `--rss` | — | RSS feed URL override for Spotify (auto-discovered via iTunes when omitted) |
 | `--force-whisper` | `false` | Always use Whisper even if YouTube captions exist |
 | `--llm` | — | Ollama model name to clean transcript (off by default) |
 | `--llm-concurrency` | `4` | Parallel LLM calls |

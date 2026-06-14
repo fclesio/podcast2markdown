@@ -89,7 +89,7 @@ func init() {
 	rootCmd.Flags().BoolVarP(&flagVerbose, "verbose", "V", false,
 		"Show ffmpeg, whisper, yt-dlp details")
 	rootCmd.Flags().StringVar(&flagRSS, "rss", "",
-		"RSS feed URL (REQUIRED for Spotify episodes)")
+		"RSS feed URL override for Spotify episodes (auto-discovered via iTunes when omitted)")
 	rootCmd.Flags().BoolVar(&flagForceWhisper, "force-whisper", false,
 		"Always use whisper, even if YouTube captions are available")
 }
@@ -243,12 +243,9 @@ func downloadYouTubeMedia(videoURL, outDir string) (string, func(), error) {
 	return tmpPath, func() { os.Remove(tmpPath) }, nil
 }
 
-// runSpotify enforces --rss requirement and processes via RSS.
+// runSpotify resolves a Spotify episode to its RSS feed (auto-discovering the
+// feed via the iTunes Search API when --rss is omitted) and processes it.
 func runSpotify(spotifyURL, base string) error {
-	if flagRSS == "" {
-		return fmt.Errorf("Spotify needs --rss <feed-url>. Find feed at the show page (Apple Podcasts, podcastindex.org, or the show's website).")
-	}
-
 	m := reSpotify.FindStringSubmatch(spotifyURL)
 	if len(m) < 2 {
 		return fmt.Errorf("not a valid Spotify episode URL: %s", spotifyURL)
@@ -256,13 +253,26 @@ func runSpotify(spotifyURL, base string) error {
 	episodeID := m[1]
 
 	p := newProgress("fetch")
-	p.set("spotify title")
-	episodeTitle := scrapeSpotifyTitle(spotifyURL)
+	p.set("spotify metadata")
+	episodeTitle, showName := scrapeSpotifyMeta(spotifyURL)
 	if episodeTitle != "" {
 		p.set(fmt.Sprintf("matched %q", episodeTitle))
 	}
+
+	rssURL := flagRSS
+	if rssURL == "" {
+		p.set("discovering RSS feed")
+		discovered, derr := resolver.DiscoverFeedURL(episodeTitle, showName)
+		if derr != nil {
+			p.fail()
+			return fmt.Errorf("could not auto-discover RSS feed: %w\nPass it manually with --rss <feed-url> (find it on Apple Podcasts or the show's website).", derr)
+		}
+		rssURL = discovered
+		p.set(fmt.Sprintf("RSS %s", rssURL))
+	}
+
 	p.set("RSS")
-	item, err := resolver.FetchAndMatch(flagRSS, episodeTitle, time.Time{})
+	item, err := resolver.FetchAndMatch(rssURL, episodeTitle, time.Time{})
 	if err != nil {
 		p.fail()
 		if _, ok := err.(*resolver.ErrNoEnclosure); ok {
@@ -272,7 +282,7 @@ func runSpotify(spotifyURL, base string) error {
 	}
 	item.SpotifyID = episodeID
 	item.SpotifyURL = spotifyURL
-	item.RSSURL = flagRSS
+	item.RSSURL = rssURL
 	if flagLang != "" {
 		item.Language = flagLang
 	}
@@ -537,37 +547,101 @@ func sanitizePath(s string) string {
 
 // scrapeSpotifyTitle fetches the Spotify episode page and extracts <title>.
 func scrapeSpotifyTitle(spotifyURL string) string {
+	title, _ := scrapeSpotifyMeta(spotifyURL)
+	return title
+}
+
+// scrapeSpotifyMeta fetches the Spotify episode page and returns the episode
+// title and the show name. Show name is parsed from the og:description meta,
+// which Spotify renders as "Listen to this episode from <Show> on Spotify.".
+func scrapeSpotifyMeta(spotifyURL string) (episodeTitle, showName string) {
 	client := &http.Client{Timeout: 10 * time.Second}
 	req, err := http.NewRequest("GET", spotifyURL, nil)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	defer resp.Body.Close()
 
-	body := make([]byte, 64*1024)
-	n, _ := resp.Body.Read(body)
+	body := make([]byte, 128*1024)
+	n, _ := io.ReadFull(resp.Body, body)
 	html := string(body[:n])
 
-	start := strings.Index(html, "<title>")
+	episodeTitle = extractTag(html, "<title>", "</title>")
+	for _, suffix := range []string{" | Podcast on Spotify", " | Spotify"} {
+		if idx := strings.LastIndex(episodeTitle, suffix); idx != -1 {
+			episodeTitle = episodeTitle[:idx]
+		}
+	}
+	episodeTitle = strings.TrimSpace(episodeTitle)
+
+	showName = extractShowFromDescription(metaContent(html, "og:description"))
+	if showName == "" {
+		// Fallback: Spotify often appends " - <Show>" to the episode title.
+		if idx := strings.LastIndex(episodeTitle, " - "); idx != -1 {
+			showName = strings.TrimSpace(episodeTitle[idx+3:])
+		}
+	}
+	return episodeTitle, showName
+}
+
+// extractTag returns the text between open and close, trimmed.
+func extractTag(html, open, close string) string {
+	start := strings.Index(html, open)
 	if start == -1 {
 		return ""
 	}
-	rest := html[start+len("<title>"):]
-	end := strings.Index(rest, "</title>")
+	rest := html[start+len(open):]
+	end := strings.Index(rest, close)
 	if end == -1 {
 		return ""
 	}
-	title := strings.TrimSpace(rest[:end])
-	for _, suffix := range []string{" | Podcast on Spotify", " | Spotify"} {
-		if idx := strings.LastIndex(title, suffix); idx != -1 {
-			title = title[:idx]
-		}
+	return strings.TrimSpace(rest[:end])
+}
+
+// metaContent returns the content attribute of a <meta property="<prop>"> tag.
+func metaContent(html, prop string) string {
+	needle := `property="` + prop + `"`
+	idx := strings.Index(html, needle)
+	if idx == -1 {
+		return ""
 	}
-	return strings.TrimSpace(title)
+	// Search the surrounding tag for content="...".
+	tagStart := strings.LastIndex(html[:idx], "<")
+	tagEnd := strings.Index(html[idx:], ">")
+	if tagStart == -1 || tagEnd == -1 {
+		return ""
+	}
+	tag := html[tagStart : idx+tagEnd]
+	cidx := strings.Index(tag, `content="`)
+	if cidx == -1 {
+		return ""
+	}
+	rest := tag[cidx+len(`content="`):]
+	end := strings.Index(rest, `"`)
+	if end == -1 {
+		return ""
+	}
+	return strings.TrimSpace(rest[:end])
+}
+
+// extractShowFromDescription pulls the show name out of Spotify's og:description.
+func extractShowFromDescription(desc string) string {
+	const prefix = "Listen to this episode from "
+	const suffix = " on Spotify"
+	i := strings.Index(desc, prefix)
+	if i == -1 {
+		return ""
+	}
+	rest := desc[i+len(prefix):]
+	j := strings.Index(rest, suffix)
+	if j == -1 {
+		return ""
+	}
+	return strings.TrimSpace(rest[:j])
 }
 
 func verboseWriter() io.Writer {
