@@ -1,122 +1,120 @@
-# Deploying podcast2markdown
+# Putting out a new version
 
-## Prerequisites
+## Before you start
 
-- Git remote `origin` pointed at `https://github.com/fclesio/podcast2markdown`
-- Push access to the repo
-- `GITHUB_TOKEN` is provided automatically by GitHub Actions. No manual setup needed.
-- `just` installed locally (`brew install just`)
+- Your `origin` remote points at `https://github.com/fclesio/podcast2markdown`
+- You are allowed to push to it
+- `just` is installed (`brew install just`)
 
-## Release command
+Nothing else. There are no passwords or keys to set up. GitHub hands the build the token it needs on its own.
+
+## The command
 
 ```bash
 just release v0.1.0
 ```
 
-That is the only command you need to run. Everything else is automated.
+That is all you run. The rest happens by itself.
 
----
+## What that command does on your machine
 
-## What `just release` does
-
-### 1. Local checks (your machine)
+First it runs the tests and the checks:
 
 ```
-just test   → go test -tags nocgo -mod=mod -race -count=1 ./internal/resolver/... ./internal/renderer/... ./internal/metadata/... ./internal/llm/... ./cmd/...
-just vet    → go vet  -tags nocgo -mod=mod ./internal/resolver/... ./internal/renderer/... ./internal/audio/... ./internal/metadata/... ./internal/llm/... ./cmd/...
+just test   → go test -tags nocgo -race -count=1 ./...
+just vet    → go vet -tags nocgo ./...
 ```
 
-`-tags nocgo` skips the whisper.cpp CGo package, so tests run without building whisper. If either fails the release aborts before any tag is created.
+Both use `-tags nocgo`, which swaps the speech-to-text part for a stand-in. That way the tests run in seconds without building whisper.cpp first. If either one fails, the command stops right there and no version is created, so a broken build never reaches anyone.
 
-### 2. Git tag + push
+If they pass, it creates the tag and pushes it:
 
 ```
 git tag -a v0.1.0 -m "Release v0.1.0"
 git push origin v0.1.0
 ```
 
-That triggers the GitHub Actions release workflow.
+Pushing the tag is what wakes GitHub up.
 
----
+## What GitHub does next
 
-## What GitHub Actions does
+The steps live in `.github/workflows/release.yml`. It runs on a Mac with Apple Silicon, because the program has to be built on the same kind of machine it will run on. That is why only the Apple Silicon build is published. Intel Macs and Linux have to build from source.
 
-Workflow: `.github/workflows/release.yml`. Runs on **macos-latest (Apple Silicon, arm64)**. CGo cannot be cross-compiled; macOS runner builds `darwin/arm64` only.
+In order:
 
-Steps:
+1. Downloads the code, with the full history so the version number can be worked out.
+2. Installs the same Go version the project uses.
+3. Installs `cmake` and `just`.
+4. Reuses the previous whisper.cpp build if nothing about it changed, which saves several minutes.
+5. Runs the tests and the checks again.
+6. Builds and publishes:
+   - Builds whisper.cpp first, pinned to one exact version so the result is the same every time.
+   - Builds the program against it.
+   - Puts the program, the README, and the licence into `podcast2markdown_darwin_arm64.tar.gz`.
+   - Writes `checksums.txt`, so anyone downloading can confirm the file arrived intact.
+   - Writes the release notes from the commit messages since the last version.
+   - Creates the release page on GitHub and uploads the files.
 
-1. Checkout with full git history.
-2. Set up Go from `go.mod`.
-3. `brew install cmake just`.
-4. `just test` and `just vet`.
-5. `goreleaser release --clean`:
-   - `before` hook runs `just libs`: clones whisper.cpp at pinned commit, runs cmake, builds static libs.
-   - Builds the CGo binary with `CGO_CFLAGS`/`CGO_LDFLAGS` pointing at those libs.
-   - Packages binary into `podcast2markdown_darwin_arm64.tar.gz` with `README.md` and `LICENSE`.
-   - Generates `checksums.txt`.
-   - Generates changelog from commits since last tag.
-   - Creates GitHub Release and uploads artifacts.
+The whole thing takes about two minutes.
 
-No Homebrew tap is published: install is via the release tarball.
+There is no Homebrew formula. People install by downloading the file.
 
----
+### One thing worth knowing
 
-## Artifacts
+The build is pinned to macOS 13, set by `MACOS_MIN` in the `justfile`. GitHub's Macs run a much newer version, and without that pin the program would only start on a Mac as new as the one that built it. Everyone else would get a crash about a missing symbol the moment they ran it. Leave the pin alone unless you mean to drop support for older Macs.
+
+## What comes out
 
 ```
 podcast2markdown_darwin_arm64.tar.gz
 checksums.txt
 ```
 
-Each `.tar.gz` contains:
+Inside the `.tar.gz`:
+
 ```
-podcast2markdown    binary (CGo, linked against whisper.cpp)
+podcast2markdown    the program
 README.md
 LICENSE
 ```
 
----
-
-## User install after release
+## How people install it afterwards
 
 ```bash
 curl -L https://github.com/fclesio/podcast2markdown/releases/latest/download/podcast2markdown_darwin_arm64.tar.gz | tar xz
 ./podcast2markdown --version
 
-# Whisper model auto-downloads on first run (SHA256-verified).
+# The speech model downloads by itself the first time, and is checked before use.
 
-# Runtime deps:
+# Also needed to run it:
 brew install ffmpeg
 pip install yt-dlp
 ```
 
----
+## Choosing the number
 
-## Semantic versioning
-
-| Change | Bump | Example |
+| What changed | Which part goes up | Example |
 |---|---|---|
-| Breaking change | Major | `v1.0.0 -> v2.0.0` |
-| New feature | Minor | `v0.1.0 -> v0.2.0` |
-| Bug fix | Patch | `v0.1.0 -> v0.1.1` |
+| Something that used to work now works differently | First | `v1.0.0 -> v2.0.0` |
+| Something new, nothing broken | Second | `v0.1.0 -> v0.2.0` |
+| A fix, nothing new | Third | `v0.1.0 -> v0.1.1` |
 
-Pre-stable (`v0.x.y`): minor bumps may include breaking changes.
+While the first number is still `0`, the middle one is allowed to break things too.
 
----
-
-## Dry run
+## Trying it without publishing
 
 ```bash
 brew install goreleaser
 just release-dry
 ```
 
----
+This does the whole build on your machine and leaves the files in `dist/`. Nothing is tagged and nothing is uploaded. Worth doing after any change to the build setup.
 
-## Delete a bad release
+## Taking a bad version back down
 
 ```bash
-gh release delete v0.1.0 --yes
-git tag -d v0.1.0
-git push origin --delete v0.1.0
+gh release delete v0.1.0 --yes --cleanup-tag
+git fetch --prune --prune-tags origin
 ```
+
+The first line removes the release page and the tag from GitHub. The second clears the tag from your own copy, which otherwise still thinks it exists.
