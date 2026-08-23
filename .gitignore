@@ -5,8 +5,8 @@ podcast2markdown
 podcast2markdown-output/
 output/
 
-# whisper.cpp source tree
-vendor/whisper.cpp/
+# whisper.cpp source tree + build artefacts
+third_party/whisper.cpp/
 
 # temp audio files
 *.wav
@@ -19,3 +19,6 @@ vendor/whisper.cpp/
 
 # planning / scratch files
 PLAN.md
+
+# release artefacts
+podcast2markdown_darwin_*

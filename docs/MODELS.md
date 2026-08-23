@@ -17,11 +17,11 @@ just model
 
 # manually, any size
 curl -L https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin \
-  -o vendor/whisper.cpp/models/ggml-large-v3.bin
+  -o third_party/whisper.cpp/models/ggml-large-v3.bin
 ```
 
 ## Use a non-default model
 
 ```bash
-./podcast2markdown "<URL>" --model vendor/whisper.cpp/models/ggml-large-v3.bin
+./podcast2markdown "<URL>" --model third_party/whisper.cpp/models/ggml-large-v3.bin
 ```

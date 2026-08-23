@@ -30,7 +30,10 @@ var version = "dev"
 const (
 	defaultOutputDir = "./podcast2markdown-output"
 	envOutputDir     = "PODCAST2MARKDOWN_OUTPUT"
-	defaultModelPath = "vendor/whisper.cpp/models/ggml-base.bin"
+	envModelPath     = "PODCAST2MARKDOWN_MODEL"
+	// repoModelPath is the in-tree location `just model` writes to. Preferred
+	// when present so a source checkout does not re-download the model.
+	repoModelPath = "third_party/whisper.cpp/models/ggml-base.bin"
 )
 
 var (
@@ -47,6 +50,23 @@ var (
 	flagRSS            string
 	flagForceWhisper   bool
 )
+
+// defaultModelPath returns the model location used when --model is omitted.
+// Precedence: $PODCAST2MARKDOWN_MODEL, an existing in-tree model under third_party/,
+// then a stable per-user path that is independent of the working directory.
+func defaultModelPath() string {
+	if v := os.Getenv(envModelPath); v != "" {
+		return v
+	}
+	if fi, err := os.Stat(repoModelPath); err == nil && fi.Size() == model.Size {
+		return repoModelPath
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return repoModelPath
+	}
+	return filepath.Join(home, ".local", "share", "podcast2markdown", "models", "ggml-base.bin")
+}
 
 var (
 	reYouTube = regexp.MustCompile(`(?i)(youtu\.be/|youtube\.com/(watch|shorts|live|embed))`)
@@ -69,7 +89,7 @@ var rootCmd = &cobra.Command{
 
 func init() {
 	rootCmd.Flags().StringVar(&flagModel, "model",
-		defaultModelPath, "ggml whisper model path (auto-downloaded on first run when default)")
+		"", "ggml whisper model path (default: $PODCAST2MARKDOWN_MODEL, ./third_party/whisper.cpp/models/ggml-base.bin, or ~/.local/share/podcast2markdown/models/ggml-base.bin; auto-downloaded on first run)")
 	rootCmd.Flags().StringVar(&flagLang, "lang", "",
 		"Language override: en, pt, de, auto (default: detected)")
 	rootCmd.Flags().StringVarP(&flagOutput, "output", "o", "",
@@ -362,10 +382,14 @@ func runLocalFile(filePath, base string) error {
 	return finalise(item, segments, outDir)
 }
 
-// ensureModel auto-downloads the default whisper model if missing.
-// No-op when --model points to a non-default path.
+// ensureModel resolves the model path and auto-downloads the default base
+// model if it is missing. An explicit --model path is never downloaded to.
 func ensureModel() error {
-	if flagModel != defaultModelPath {
+	explicit := flagModel != ""
+	if !explicit {
+		flagModel = defaultModelPath()
+	}
+	if explicit {
 		if _, err := os.Stat(flagModel); err != nil {
 			return fmt.Errorf("model not found at %s: %w", flagModel, err)
 		}
@@ -440,7 +464,11 @@ func finalise(item *content.Item, segments []transcriber.Segment, outDir string)
 		return fmt.Errorf("write transcript: %w", err)
 	}
 
-	mf := metadata.Build(item, segments, filepath.Base(flagModel))
+	modelName := ""
+	if flagModel != "" {
+		modelName = filepath.Base(flagModel)
+	}
+	mf := metadata.Build(item, segments, modelName)
 	if err := metadata.Write(outDir, mf); err != nil {
 		p.fail()
 		return fmt.Errorf("write metadata.json: %w", err)

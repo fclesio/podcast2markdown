@@ -1,0 +1,47 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # CGo cannot be cross-compiled, so the binary is built natively.
+    # macos-latest is Apple Silicon, giving darwin/arm64.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install build tools
+        run: brew install cmake just
+
+      - name: Cache whisper.cpp build
+        uses: actions/cache@v4
+        with:
+          path: third_party/whisper.cpp
+          key: whisper-${{ runner.os }}-${{ hashFiles('justfile') }}
+
+      - name: Test
+        run: just test
+
+      - name: Vet
+        run: just vet
+
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}

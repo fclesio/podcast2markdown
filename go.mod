@@ -25,4 +25,4 @@ require (
 	golang.org/x/text v0.7.0 // indirect
 )
 
-replace github.com/ggerganov/whisper.cpp/bindings/go => ./vendor/whisper.cpp/bindings/go
+replace github.com/ggerganov/whisper.cpp/bindings/go => ./third_party/whisper.cpp/bindings/go

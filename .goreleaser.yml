@@ -1,18 +1,22 @@
 version: 2
 
+before:
+  hooks:
+    # CGo binary is built outside goreleaser: whisper.cpp static libs must be
+    # compiled first and cross-compilation is not possible.
+    - just build-artifact
+
 builds:
   - builder: prebuilt
     goos:
       - darwin
-      - linux
     goarch:
       - arm64
-      - amd64
     prebuilt:
       path: "podcast2markdown_{{ .Os }}_{{ .Arch }}"
 
 archives:
-  - format: tar.gz
+  - formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     files:
       - README.md

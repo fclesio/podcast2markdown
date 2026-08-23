@@ -59,23 +59,19 @@ cd ~/anywhere
 podcast2markdown "https://www.youtube.com/watch?v=fij_ixfjiZE"
 ```
 
-**Note on model path:** the default `--model vendor/whisper.cpp/models/ggml-base.bin` is **relative to the current working directory**. First run auto-downloads into `./vendor/whisper.cpp/models/` of wherever you launch from. To keep the model in one place:
+**Note on model path:** when `--model` is omitted, the model location is resolved in this order:
+
+1. `$PODCAST2MARKDOWN_MODEL`, if set
+2. `./third_party/whisper.cpp/models/ggml-base.bin`, if it exists (source checkout after `just model`)
+3. `~/.local/share/podcast2markdown/models/ggml-base.bin`
+
+So running from any directory reuses the same model — no per-directory re-download. To pin a different location:
 
 ```bash
-# Pin a stable model location (recommended)
-mkdir -p ~/.local/share/podcast2markdown/models
-podcast2markdown "<URL>" --model ~/.local/share/podcast2markdown/models/ggml-base.bin
-# Note: --model paths other than the default are NOT auto-downloaded.
-# Place ggml-base.bin there once:
-curl -L https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin \
-  -o ~/.local/share/podcast2markdown/models/ggml-base.bin
+export PODCAST2MARKDOWN_MODEL="$HOME/models/ggml-base.bin"   # auto-downloaded if missing
 ```
 
-Or set a shell alias:
-
-```bash
-echo 'alias podcast2markdown="podcast2markdown --model $HOME/.local/share/podcast2markdown/models/ggml-base.bin"' >> ~/.zshrc
-```
+Passing `--model <path>` explicitly disables auto-download: the file must already exist there.
 
 The Whisper model `ggml-base.bin` (~141 MB) auto-downloads from HuggingFace on **first run only** when using the default `--model` path. SHA256 pinned and verified. Resumable. No manual download needed.
 
@@ -120,7 +116,7 @@ Input is auto-detected:
 ### YouTube video — keep the video file as `video.mp4`
 
 ```bash
-./podcast2markdown "https://www.youtube.com/watch?v=fij_ixfjiZE" --save-media
+./podcast2markdown "https://www.youtube.com/watch?v=fij_ixfjiZE" --download-video
 ```
 
 ### Spotify podcast episode
@@ -170,10 +166,11 @@ The LLM fixes punctuation, capitalisation, and removes filler words. Supports En
 
 | Flag | Default | Description |
 |---|---|---|
-| `--model` | `vendor/whisper.cpp/models/ggml-base.bin` | Path to ggml Whisper model file |
+| `--model` | resolved (see [Note on model path](#note-on-model-path)) | Path to ggml Whisper model file. Explicit paths are never auto-downloaded |
 | `--lang` | detected | Language: `en`, `pt`, `de`, `auto` |
 | `-o, --output` | `./podcast2markdown-output` | Output directory (also via `$PODCAST2MARKDOWN_OUTPUT`) |
-| `--save-media` | `false` | Keep downloaded media (Spotify→`episode.mp3`, YouTube→`video.mp4`, local→copy of input) |
+| `--save-media` | `false` | Keep downloaded media (Spotify→`episode.mp3`, YouTube→audio, local→copy of input) |
+| `--download-video` | `false` | Download and save `video.mp4` for YouTube (independent of `--save-media`) |
 | `--no-timestamps` | `false` | Omit `[HH:MM:SS]` from transcript paragraphs |
 | `--block-words` | `200` | Target words per paragraph |
 | `--rss` | — | RSS feed URL override for Spotify (auto-discovered via iTunes when omitted) |
@@ -194,7 +191,8 @@ podcast2markdown-output/
     transcript.md       always
     metadata.json       always
     episode.mp3         Spotify, only with --save-media
-    video.mp4           YouTube, only with --save-media
+    audio.*             YouTube, only with --save-media
+    video.mp4           YouTube, only with --download-video
 ```
 
 Re-runs with the same title **overwrite** silently.
