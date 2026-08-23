@@ -13,6 +13,10 @@ jobs:
     # CGo cannot be cross-compiled, so the binary is built natively.
     # macos-latest is Apple Silicon, giving darwin/arm64.
     runs-on: macos-latest
+    # The runner is newer than the oldest macOS we support; without a pinned
+    # deployment target the binary links Metal symbols missing on older systems.
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
     steps:
       - uses: actions/checkout@v4
         with:

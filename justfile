@@ -6,6 +6,9 @@ WHISPER_LIB    := WHISPER_BUILD / "lib"
 WHISPER_INC    := WHISPER_DIR / "include"
 GGML_INC       := WHISPER_DIR / "ggml/include"
 BINARY         := "podcast2markdown"
+# Oldest macOS the release binary must run on. Without this, a build on a newer
+# runner links Metal symbols that do not exist on older systems.
+MACOS_MIN      := "13.0"
 MODEL          := WHISPER_DIR / "models/ggml-base.bin"
 
 CGO_CFLAGS_VAL  := "-I" + absolute_path(WHISPER_INC) + " -I" + absolute_path(GGML_INC)
@@ -32,6 +35,7 @@ deps:
 libs: deps
     cmake -S {{WHISPER_DIR}} -B {{WHISPER_BUILD}} \
       -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_OSX_DEPLOYMENT_TARGET={{MACOS_MIN}} \
       -DBUILD_SHARED_LIBS=OFF \
       -DWHISPER_BUILD_TESTS=OFF \
       -DWHISPER_BUILD_EXAMPLES=OFF
@@ -102,6 +106,7 @@ release VERSION:
 
 # Local goreleaser snapshot (requires goreleaser installed, darwin binaries only)
 release-dry: libs
-    CGO_CFLAGS="{{CGO_CFLAGS_VAL}}" \
+    MACOSX_DEPLOYMENT_TARGET="{{MACOS_MIN}}" \
+      CGO_CFLAGS="{{CGO_CFLAGS_VAL}}" \
       CGO_LDFLAGS="{{CGO_LDFLAGS_VAL}}" \
       goreleaser release --snapshot --clean
