@@ -1,94 +1,98 @@
 # podcast2markdown
 
-Transcribe YouTube videos and podcast episodes to Markdown. Auto-detects input type from the URL.
+Turns YouTube videos and podcast episodes into Markdown text files. You give it a link, it gives you the words. It works out what kind of link you gave it on its own.
 
 ## Install
 
-### Prerequisites
+### What you need first
 
 ```bash
 brew install ffmpeg cmake just
 pip install yt-dlp
 ```
 
-### Build from source
+### Build it yourself
 
 ```bash
 git clone https://github.com/fclesio/podcast2markdown
 cd podcast2markdown
-just setup          # clones whisper.cpp, builds libs, downloads base model, compiles binary
+just setup          # downloads whisper.cpp, builds it, gets the base model, builds the program
 ```
 
-**Upgrading an existing checkout:** whisper.cpp moved from `vendor/` to `third_party/`. CMake caches its source directory, so a checkout built before the move fails with `CMakeCache.txt directory ... is different`. Clear it once:
+**If you already had a copy from before:** whisper.cpp used to live in the `vendor` folder and now lives in `third_party`. The build tool remembers the old folder and will stop with an error saying `CMakeCache.txt directory ... is different`. Clear the old files once and you are fine:
 
 ```bash
 rm -rf third_party/whisper.cpp/build vendor
 just libs
 ```
 
-### Pre-built binary (macOS Apple Silicon)
+### Ready-made download (Mac with Apple Silicon)
 
 ```bash
 curl -L https://github.com/fclesio/podcast2markdown/releases/latest/download/podcast2markdown_darwin_arm64.tar.gz | tar xz
 ./podcast2markdown --version
 ```
 
-### Install to PATH (run as `podcast2markdown` from anywhere)
+There is no ready-made download for Intel Macs or for Linux. On those, build it yourself using the steps above.
 
-After building or extracting the binary, move it into a directory on your `$PATH`. Pick one:
+### Run it from any folder
+
+Once you have the program, move it somewhere your shell looks for commands. Pick one:
 
 ```bash
-# Option A: ~/.local/bin (user-only, no sudo, recommended)
+# Option A: ~/.local/bin (just for you, no admin password needed, easiest)
 mkdir -p ~/.local/bin
 mv podcast2markdown ~/.local/bin/
-# Ensure ~/.local/bin is on PATH (add to ~/.zshrc once):
+# Tell your shell to look there (add this to ~/.zshrc once):
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 source ~/.zshrc
 
-# Option B: /usr/local/bin (system-wide, needs sudo)
+# Option B: /usr/local/bin (for everyone on the machine, needs your admin password)
 sudo mv podcast2markdown /usr/local/bin/
 
-# Option C: /opt/homebrew/bin (Homebrew Apple Silicon, no sudo if you own it)
+# Option C: /opt/homebrew/bin (Homebrew on Apple Silicon, no password if you own the folder)
 mv podcast2markdown /opt/homebrew/bin/
 ```
 
-Verify:
+Check it worked:
 
 ```bash
 which podcast2markdown
 podcast2markdown --version
 ```
 
-Now run from any directory:
+Now you can run it anywhere:
 
 ```bash
 cd ~/anywhere
 podcast2markdown "https://www.youtube.com/watch?v=fij_ixfjiZE"
 ```
 
-**Note on model path:** when `--model` is omitted, the model location is resolved in this order:
+## Where the speech model lives
 
-1. `$PODCAST2MARKDOWN_MODEL`, if set
-2. `./third_party/whisper.cpp/models/ggml-base.bin`, if it exists (source checkout after `just model`)
+To turn speech into text, the program needs a model file. If you do not tell it where that file is, it looks in these places, in this order:
+
+1. Wherever `$PODCAST2MARKDOWN_MODEL` points, if you set it
+2. `./third_party/whisper.cpp/models/ggml-base.bin`, if that file is there (you get this after running `just model`)
 3. `~/.local/share/podcast2markdown/models/ggml-base.bin`
 
-So running from any directory reuses the same model — no per-directory re-download. To pin a different location:
+Because the last one is a fixed spot in your home folder, the program finds the same file no matter which folder you run it from. It will not download a fresh copy every time.
+
+To keep the file somewhere else:
 
 ```bash
-export PODCAST2MARKDOWN_MODEL="$HOME/models/ggml-base.bin"   # auto-downloaded if missing
+export PODCAST2MARKDOWN_MODEL="$HOME/models/ggml-base.bin"   # downloaded for you if not there yet
 ```
 
-Passing `--model <path>` explicitly disables auto-download: the file must already exist there.
+If you pass `--model <path>` on the command line, the program will not download anything. The file has to already be there, or it stops with an error.
 
-The Whisper model `ggml-base.bin` (~141 MB) auto-downloads from HuggingFace on **first run only** when using the default `--model` path. SHA256 pinned and verified. Resumable. No manual download needed.
+The default model file, `ggml-base.bin`, is about 141 MB. It downloads from HuggingFace the first time you need it and never again. The download picks up where it left off if it gets interrupted, and the program checks the finished file against a known fingerprint before using it, so a corrupted or swapped file is rejected.
 
-Manual download (optional):
+You can also fetch it ahead of time:
 
 ```bash
 just model
 ```
-
----
 
 ## Usage
 
@@ -96,66 +100,68 @@ just model
 podcast2markdown <URL|FILE> [flags]
 ```
 
-Input is auto-detected:
+The program works out what you gave it:
 
-| Input | Detected as |
+| What you pass | What it treats it as |
 |---|---|
-| `https://youtube.com/watch?v=...` / `https://youtu.be/...` | YouTube video |
-| `https://open.spotify.com/episode/...` (RSS auto-discovered) | Spotify podcast episode |
-| `./episode.mp3` (local file path) | Local audio file |
-
----
+| `https://youtube.com/watch?v=...` or `https://youtu.be/...` | YouTube video |
+| `https://open.spotify.com/episode/...` | Spotify podcast episode |
+| `./episode.mp3` | Audio file on your computer |
 
 ## Examples
 
-### YouTube video (captions used if available, whisper as fallback)
+### A YouTube video
+
+If the video already has subtitles, those are used, because they are faster and usually more accurate. If it has none, the audio is transcribed instead.
 
 ```bash
 ./podcast2markdown "https://www.youtube.com/watch?v=fij_ixfjiZE"
 ```
 
-### YouTube video — force whisper instead of captions
+### A YouTube video, ignoring the subtitles
 
 ```bash
 ./podcast2markdown "https://www.youtube.com/watch?v=fij_ixfjiZE" --force-whisper
 ```
 
-### YouTube video — keep the video file as `video.mp4`
+### A YouTube video, keeping the video file
 
 ```bash
 ./podcast2markdown "https://www.youtube.com/watch?v=fij_ixfjiZE" --download-video
 ```
 
-### Spotify podcast episode
+### A Spotify episode
 
-The RSS feed is **auto-discovered** via the keyless iTunes Search API — no API key, no manual step. Just pass the episode URL:
+Spotify does not hand out the audio, so the program finds the show's public feed for you by looking the episode up on Apple Podcasts. No account or key needed. Just pass the link:
 
 ```bash
 ./podcast2markdown "https://open.spotify.com/episode/26oID8OpccbtqB5Ai98Wme"
 ```
 
-If auto-discovery fails (obscure show, or title not on Apple Podcasts), override the feed with `--rss <feed-url>`. Find it at the show page on Apple Podcasts, podcastindex.org, or the show's website:
+If the show is small or is not listed on Apple Podcasts, the lookup can come up empty. In that case find the show's feed address yourself, on the show's page at Apple Podcasts, at podcastindex.org, or on the show's own website, and pass it in:
 
 ```bash
 ./podcast2markdown "https://open.spotify.com/episode/26oID8OpccbtqB5Ai98Wme" \
   --rss "https://feeds.megaphone.fm/modernwisdom"
 ```
 
-Keep `episode.mp3` after transcription:
+To keep the audio file afterwards:
 
 ```bash
 ./podcast2markdown "https://open.spotify.com/episode/26oID8OpccbtqB5Ai98Wme" \
   --save-media
 ```
 
-### Local audio file
+### An audio file on your computer
 
 ```bash
 ./podcast2markdown ./recording.mp3
 ./podcast2markdown ./interview.m4a --lang en --no-timestamps
 ```
 
-### Clean transcript with a local LLM (Ollama only)
+### Tidying up the text afterwards
+
+Raw speech-to-text has no punctuation, no capital letters, and plenty of "um" and "you know". You can have a language model running on your own machine clean that up. This needs Ollama, and it is off unless you ask for it.
 
 ```bash
 ollama serve &
@@ -165,36 +171,32 @@ ollama pull llama3.2:3b
   --llm llama3.2:3b
 ```
 
-The LLM fixes punctuation, capitalisation, and removes filler words. Supports English, Portuguese (BR), and German. Off by default.
-
----
+Works for English, Brazilian Portuguese, and German.
 
 ## Flags
 
-| Flag | Default | Description |
+| Flag | Default | What it does |
 |---|---|---|
-| `--model` | resolved (see [Note on model path](#note-on-model-path)) | Path to ggml Whisper model file. Explicit paths are never auto-downloaded |
-| `--lang` | detected | Language: `en`, `pt`, `de`, `auto` |
-| `-o, --output` | `./podcast2markdown-output` | Output directory (also via `$PODCAST2MARKDOWN_OUTPUT`) |
-| `--save-media` | `false` | Keep downloaded media (Spotify→`episode.mp3`, YouTube→audio, local→copy of input) |
-| `--download-video` | `false` | Download and save `video.mp4` for YouTube (independent of `--save-media`) |
-| `--no-timestamps` | `false` | Omit `[HH:MM:SS]` from transcript paragraphs |
-| `--block-words` | `200` | Target words per paragraph |
-| `--rss` | — | RSS feed URL override for Spotify (auto-discovered via iTunes when omitted) |
-| `--force-whisper` | `false` | Always use Whisper even if YouTube captions exist |
-| `--llm` | — | Ollama model name to clean transcript (off by default) |
-| `--llm-concurrency` | `4` | Parallel LLM calls |
-| `-V, --verbose` | `false` | Show ffmpeg, yt-dlp, and Whisper output |
+| `--model` | see [Where the speech model lives](#where-the-speech-model-lives) | Path to the speech model file. If you set this yourself, nothing is downloaded for you |
+| `--lang` | worked out for you | Language of the audio: `en`, `pt`, `de`, `auto` |
+| `-o, --output` | `./podcast2markdown-output` | Folder to write results into. You can also set `$PODCAST2MARKDOWN_OUTPUT` |
+| `--save-media` | `false` | Keep the downloaded audio. Spotify keeps `episode.mp3`, YouTube keeps the audio, a local file is copied |
+| `--download-video` | `false` | Also save the YouTube video as `video.mp4`. Separate from `--save-media` |
+| `--no-timestamps` | `false` | Leave the `[HH:MM:SS]` markers out of the text |
+| `--block-words` | `200` | Roughly how many words to put in each paragraph |
+| `--rss` | none | The show's feed address, for when the Spotify lookup does not find it |
+| `--force-whisper` | `false` | Transcribe the audio even when YouTube subtitles are available |
+| `--llm` | none | Name of the Ollama model to clean up the text. Off unless you set it |
+| `--llm-concurrency` | `4` | How many chunks to clean up at the same time |
+| `-V, --verbose` | `false` | Show the full output of the tools running underneath |
 
----
+## What you get
 
-## Output
-
-Each run creates a self-contained directory:
+Every run makes its own folder with everything in it:
 
 ```
 podcast2markdown-output/
-  <Sanitised_Title>/
+  <Title_Of_The_Episode>/
     transcript.md       always
     metadata.json       always
     episode.mp3         Spotify, only with --save-media
@@ -202,32 +204,32 @@ podcast2markdown-output/
     video.mp4           YouTube, only with --download-video
 ```
 
-Re-runs with the same title **overwrite** silently.
+Running the same episode twice replaces the old folder without asking.
 
-`transcript.md`:
+`transcript.md` looks like this:
 
 ```markdown
 # Episode Title
 
-**Show:** Modern Wisdom          (podcast)
+**Show:** Modern Wisdom          (podcasts)
 **Channel:** Karthick I          (YouTube)
 **Date:** 2026-05-14
 **Duration:** 1:18:44
 **URL:** https://...
-**RSS:** https://...             (podcast only)
+**RSS:** https://...             (podcasts only)
 **Language:** en
-**Transcript:** whisper          (YouTube: "captions" or "whisper")
+**Transcript:** whisper          (for YouTube, either "captions" or "whisper")
 
 ---
 
 ## Transcript
 
-[00:00:00] Transcript text grouped into ~200-word paragraphs by default.
+[00:00:00] The text, broken into paragraphs of about 200 words.
 
-[00:03:21] More transcript text...
+[00:03:21] And so on.
 ```
 
-`metadata.json` (v1 schema, additive-only):
+`metadata.json` holds the same facts in a form other programs can read. Fields get added over time, but existing ones are never removed or renamed, so anything you build on top of it keeps working:
 
 ```json
 {
@@ -247,19 +249,17 @@ Re-runs with the same title **overwrite** silently.
 }
 ```
 
----
+`model` is empty when the text came from subtitles, because no speech model was used.
 
-## Whisper models
+## Other speech models
 
-`ggml-base.bin` (~141 MB) is the default and auto-downloads on first run with SHA256 verification. Override with `--model <path>` to use a different ggml model. See `docs/MODELS.md` for the comparison table and large-model setup.
+`ggml-base.bin` is the default. It is small, quick, and good enough for most things. Bigger models are slower and need more memory, but make fewer mistakes, which helps with accents, background noise, and poor recordings. Point `--model` at one to use it. `docs/MODELS.md` compares them and shows how to set up the largest one.
 
----
-
-## Summarise a transcript
+## Summarising a transcript
 
 ```
-/pod2md output/<Sanitised_Title>/transcript.md
-/pod2md output/<Sanitised_Title>/transcript.md --format deep
+/pod2md output/<Title_Of_The_Episode>/transcript.md
+/pod2md output/<Title_Of_The_Episode>/transcript.md --format deep
 ```
 
-Available formats: `tldr`, `summary` (default), `deep`. Summary language is auto-selected from `metadata.json`. Only `en-US`, `pt-BR`, `de-DE` are supported.
+`tldr` gives you a few lines, `summary` is the default, and `deep` is a long one. The summary comes back in the language of the episode, taken from `metadata.json`. English, Brazilian Portuguese, and German are the ones supported.
