@@ -58,11 +58,11 @@ build:
       CGO_LDFLAGS="{{CGO_LDFLAGS_VAL}}" \
       go build -trimpath -ldflags "$LDFLAGS" -o {{BINARY}} .
 
-# go vet on pure (non-CGo) packages
+# go vet all packages with the nocgo stub (no whisper build required)
 vet:
     go vet -tags nocgo ./...
 
-# Run tests on pure (non-CGo) packages, no whisper build required
+# Run all tests with the nocgo stub (no whisper build required)
 test:
     go test -tags nocgo -race -count=1 ./...
 
@@ -73,17 +73,6 @@ setup: libs model build
 clean:
     rm -f {{BINARY}}
     rm -rf {{WHISPER_BUILD}}
-
-# Build the release artefact goreleaser expects (native arch only; CGo cannot cross-compile)
-build-artifact: libs
-    #!/usr/bin/env bash
-    set -euo pipefail
-    VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo "dev")
-    LDFLAGS="-s -w -X github.com/fclesio/podcast2markdown/cmd.version=$VERSION"
-    ARCH=$(go env GOARCH)
-    CGO_CFLAGS="{{CGO_CFLAGS_VAL}}" \
-      CGO_LDFLAGS="{{CGO_LDFLAGS_VAL}}" \
-      go build -trimpath -ldflags "$LDFLAGS" -o {{BINARY}}_darwin_$ARCH .
 
 # Build darwin arm64 + amd64 binaries locally (amd64 needs a matching CGo toolchain)
 build-all:
@@ -112,6 +101,7 @@ release VERSION:
     git push origin {{VERSION}}
 
 # Local goreleaser snapshot (requires goreleaser installed, darwin binaries only)
-release-dry:
-    just build-all
-    goreleaser release --snapshot --clean
+release-dry: libs
+    CGO_CFLAGS="{{CGO_CFLAGS_VAL}}" \
+      CGO_LDFLAGS="{{CGO_LDFLAGS_VAL}}" \
+      goreleaser release --snapshot --clean

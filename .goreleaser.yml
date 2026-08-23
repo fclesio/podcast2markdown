@@ -2,18 +2,26 @@ version: 2
 
 before:
   hooks:
-    # CGo binary is built outside goreleaser: whisper.cpp static libs must be
-    # compiled first and cross-compilation is not possible.
-    - just build-artifact
+    # whisper.cpp static libs must exist before the CGo build links against them.
+    - just libs
 
 builds:
-  - builder: prebuilt
+  - id: podcast2markdown
+    main: .
+    binary: podcast2markdown
+    # CGo cannot be cross-compiled; the runner's native platform is the only target.
     goos:
       - darwin
     goarch:
       - arm64
-    prebuilt:
-      path: "podcast2markdown_{{ .Os }}_{{ .Arch }}"
+    env:
+      - CGO_ENABLED=1
+      - CGO_CFLAGS={{ .Env.CGO_CFLAGS }}
+      - CGO_LDFLAGS={{ .Env.CGO_LDFLAGS }}
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/fclesio/podcast2markdown/cmd.version={{ .Version }}
 
 archives:
   - formats: [tar.gz]
@@ -33,17 +41,3 @@ changelog:
       - "^test:"
       - "^chore:"
       - "^ci:"
-
-brews:
-  - name: podcast2markdown
-    repository:
-      owner: fclesio
-      name: homebrew-tap
-      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-    homepage: "https://github.com/fclesio/podcast2markdown"
-    description: "Transcribe YouTube videos and podcast episodes to Markdown"
-    license: "MIT"
-    install: |
-      bin.install "podcast2markdown"
-    test: |
-      system "#{bin}/podcast2markdown", "--version"

@@ -22,3 +22,6 @@ PLAN.md
 
 # release artefacts
 podcast2markdown_darwin_*
+
+# goreleaser output
+dist/

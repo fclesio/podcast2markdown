@@ -49,13 +49,15 @@ Steps:
 2. Set up Go from `go.mod`.
 3. `brew install cmake just`.
 4. `just test` and `just vet`.
-5. `goreleaser release --clean`, whose `before` hook runs `just build-artifact`:
-   - `just libs`: clones whisper.cpp at pinned commit, runs cmake, builds static libs.
-   - compiles the CGo binary as `podcast2markdown_darwin_arm64`.
+5. `goreleaser release --clean`:
+   - `before` hook runs `just libs`: clones whisper.cpp at pinned commit, runs cmake, builds static libs.
+   - Builds the CGo binary with `CGO_CFLAGS`/`CGO_LDFLAGS` pointing at those libs.
    - Packages binary into `podcast2markdown_darwin_arm64.tar.gz` with `README.md` and `LICENSE`.
    - Generates `checksums.txt`.
    - Generates changelog from commits since last tag.
    - Creates GitHub Release and uploads artifacts.
+
+No Homebrew tap is published: install is via the release tarball.
 
 ---
 
@@ -106,7 +108,6 @@ Pre-stable (`v0.x.y`): minor bumps may include breaking changes.
 
 ```bash
 brew install goreleaser
-just libs
 just release-dry
 ```
 
