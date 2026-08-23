@@ -19,6 +19,13 @@ cd podcast2markdown
 just setup          # clones whisper.cpp, builds libs, downloads base model, compiles binary
 ```
 
+**Upgrading an existing checkout:** whisper.cpp moved from `vendor/` to `third_party/`. CMake caches its source directory, so a checkout built before the move fails with `CMakeCache.txt directory ... is different`. Clear it once:
+
+```bash
+rm -rf third_party/whisper.cpp/build vendor
+just libs
+```
+
 ### Pre-built binary (macOS Apple Silicon)
 
 ```bash
