@@ -241,6 +241,8 @@ func run(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	defer transcriber.Close()
+
 	base := resolveOutputBase()
 	if flagOutput == "" && os.Getenv(envOutputDir) == "" {
 		fmt.Fprintf(os.Stderr, "output -> %s/ (override with -o or $%s)\n", base, envOutputDir)

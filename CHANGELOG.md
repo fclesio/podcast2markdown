@@ -4,6 +4,9 @@ All notable changes to podcast2markdown are documented here.
 
 ## [Unreleased]
 
+### Changed
+- The whisper model is loaded once per run instead of once per item. With the `medium` model, three short files went from about 13 seconds to 7: only the first item pays the 4-second load
+
 ### Fixed
 - Long titles with accented letters no longer fail with `illegal byte sequence`: folder names are now cut between characters, not inside one
 - `--llm` no longer fails silently: the program checks up front that Ollama is running and has the model, and warns when paragraphs could not be cleaned during the run

@@ -8,3 +8,6 @@ import "errors"
 func Transcribe(modelPath, wavPath, lang string, verbose bool) ([]Segment, error) {
 	return nil, errors.New("whisper not available: build without -tags nocgo for real transcription")
 }
+
+// Close is a no-op in builds without whisper.
+func Close() {}

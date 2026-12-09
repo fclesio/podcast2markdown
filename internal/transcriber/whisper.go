@@ -9,9 +9,46 @@ import (
 	"strings"
 	"syscall"
 
-	wav "github.com/go-audio/wav"
 	whisper "github.com/ggerganov/whisper.cpp/bindings/go"
+	wav "github.com/go-audio/wav"
 )
+
+// The loaded model is kept between calls: loading takes from half a second
+// (base) to many seconds (large), which adds up over a long list. Transcribe
+// is called for one item at a time, so one context is enough.
+var (
+	loaded      *whisper.Context
+	loadedPath  string
+	loadedQuiet bool
+)
+
+func loadModel(modelPath string, verbose bool) (*whisper.Context, error) {
+	if loaded != nil && loadedPath == modelPath {
+		return loaded, nil
+	}
+	Close()
+	restore := suppressFd2If(!verbose)
+	ctx := whisper.Whisper_init(modelPath)
+	restore()
+	if ctx == nil {
+		return nil, fmt.Errorf("failed to load model: %s", modelPath)
+	}
+	loaded, loadedPath, loadedQuiet = ctx, modelPath, !verbose
+	return ctx, nil
+}
+
+// Close frees the loaded model, if any. Freeing prints
+// "ggml_metal_free: deallocating" to stderr, so it runs silenced unless the
+// model was loaded with verbose output.
+func Close() {
+	if loaded == nil {
+		return
+	}
+	restore := suppressFd2If(loadedQuiet)
+	loaded.Whisper_free()
+	restore()
+	loaded, loadedPath = nil, ""
+}
 
 // Transcribe runs whisper inference on a 16kHz mono WAV file.
 func Transcribe(modelPath, wavPath, lang string, verbose bool) ([]Segment, error) {
@@ -20,20 +57,10 @@ func Transcribe(modelPath, wavPath, lang string, verbose bool) ([]Segment, error
 		return nil, fmt.Errorf("load wav: %w", err)
 	}
 
-	restore := suppressFd2If(!verbose)
-	ctx := whisper.Whisper_init(modelPath)
-	restore()
-
-	if ctx == nil {
-		return nil, fmt.Errorf("failed to load model: %s", modelPath)
+	ctx, err := loadModel(modelPath, verbose)
+	if err != nil {
+		return nil, err
 	}
-	defer func() {
-		// Freeing the model prints "ggml_metal_free: deallocating" to
-		// stderr, which would break the progress line.
-		restore := suppressFd2If(!verbose)
-		ctx.Whisper_free()
-		restore()
-	}()
 
 	params := ctx.Whisper_full_default_params(whisper.SAMPLING_GREEDY)
 	params.SetThreads(runtime.NumCPU())
@@ -60,7 +87,7 @@ func Transcribe(modelPath, wavPath, lang string, verbose bool) ([]Segment, error
 		}
 	}
 
-	restore = suppressFd2If(!verbose)
+	restore := suppressFd2If(!verbose)
 	err = ctx.Whisper_full(params, samples, nil, nil, progress)
 	restore()
 
