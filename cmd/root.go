@@ -198,15 +198,45 @@ func run(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(os.Stderr, "output -> %s/ (override with -o or $%s)\n", base, envOutputDir)
 	}
 
+	if len(inputs) == 1 {
+		return runOne(inputs[0], base)
+	}
+	return runBatch(inputs, base, runOne)
+}
+
+// failedListName is written to the output folder after a run with several
+// inputs, holding the ones that failed, ready for --from-file.
+const failedListName = "failed.txt"
+
+// runBatch processes every input, carrying on past failures. It prints a
+// summary, writes the failed inputs to failed.txt in base (removing a stale
+// one when nothing failed) and returns an error when any input failed.
+func runBatch(inputs []string, base string, runItem func(input, base string) error) error {
+	var failed []string
 	for i, input := range inputs {
-		if len(inputs) > 1 {
-			fmt.Fprintf(os.Stderr, "\n==> [%d/%d] %s\n", i+1, len(inputs), input)
-		}
-		if err := runOne(input, base); err != nil {
-			return err
+		fmt.Fprintf(os.Stderr, "\n==> [%d/%d] %s\n", i+1, len(inputs), input)
+		if err := runItem(input, base); err != nil {
+			fmt.Fprintf(os.Stderr, "[%d/%d] failed: %v\n", i+1, len(inputs), err)
+			failed = append(failed, input)
 		}
 	}
-	return nil
+
+	ok := len(inputs) - len(failed)
+	fmt.Fprintf(os.Stderr, "\ndone: %d ok, %d failed\n", ok, len(failed))
+
+	listPath := filepath.Join(base, failedListName)
+	if len(failed) == 0 {
+		os.Remove(listPath)
+		return nil
+	}
+	body := "# podcast2markdown: inputs that failed on " + time.Now().Format(time.RFC3339) + "\n" +
+		strings.Join(failed, "\n") + "\n"
+	if err := os.MkdirAll(base, 0755); err == nil {
+		if err := os.WriteFile(listPath, []byte(body), 0644); err == nil {
+			fmt.Fprintf(os.Stderr, "retry them with: podcast2markdown --from-file %s\n", listPath)
+		}
+	}
+	return fmt.Errorf("%d of %d items failed", len(failed), len(inputs))
 }
 
 // runOne processes a single URL or file path.

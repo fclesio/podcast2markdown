@@ -176,6 +176,14 @@ LIST
 ./podcast2markdown --from-file list.txt
 ```
 
+If one item fails, the rest still run. At the end you get a summary (`done: 118 ok, 2 failed`) and the failed links are written to `failed.txt` in the output folder, so you can try them again:
+
+```bash
+./podcast2markdown --from-file podcast2markdown-output/failed.txt
+```
+
+`failed.txt` is replaced on every run with several items, and removed when nothing failed. The exit code is not zero when anything failed, so scripts can tell.
+
 Use `--from-file -` to read the list from another program. Each item is shown as `==> [3/120] <link>` as it starts. Flags apply to every item, so `--rss` only makes sense when every Spotify link in the run is from the same show.
 
 ### Tidying up the text afterwards

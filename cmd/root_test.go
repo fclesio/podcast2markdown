@@ -190,3 +190,34 @@ func TestReadInputListMissingFile(t *testing.T) {
 		t.Fatal("want error for a missing list file")
 	}
 }
+
+func TestRunBatchContinuesAndListsFailures(t *testing.T) {
+	base := t.TempDir()
+	var seen []string
+	runItem := func(input, _ string) error {
+		seen = append(seen, input)
+		if input == "bad" {
+			return os.ErrNotExist
+		}
+		return nil
+	}
+	err := runBatch([]string{"good1", "bad", "good2"}, base, runItem)
+	if err == nil {
+		t.Fatal("want error when an item fails")
+	}
+	if len(seen) != 3 {
+		t.Fatalf("batch stopped early, ran %q", seen)
+	}
+	got, _ := readInputList(filepath.Join(base, failedListName))
+	if len(got) != 1 || got[0] != "bad" {
+		t.Fatalf("failed list = %q, want [bad]", got)
+	}
+
+	// A clean rerun clears the stale list.
+	if err := runBatch([]string{"good1", "good2"}, base, runItem); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(base, failedListName)); !os.IsNotExist(err) {
+		t.Fatalf("stale failed list should be removed, stat err = %v", err)
+	}
+}
