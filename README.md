@@ -253,7 +253,7 @@ podcast2markdown-output/
 
 The `<id>` at the end of the folder name tells items apart: the YouTube video ID, the Spotify episode ID, or for a file on your computer a short fingerprint of its contents. Two videos with the same title get their own folders, and the same episode always goes to the same folder.
 
-If an item already has a finished folder (with `transcript.md` and `metadata.json`), it is skipped, so you can run the same list again after a crash or after adding links and only the new ones are processed. Pass `--force` to redo them; that replaces the old folder without asking. If a run fails, the folder it just created is removed, so you are not left with half-finished results.
+If an item already has a finished folder (with `transcript.md` and `metadata.json`), it is skipped, so you can run the same list again after a crash or after adding links and only the new ones are processed. Folders made by version 0.1.0, which had no `__<id>` in the name, are recognised too for YouTube and Spotify links. Pass `--force` to redo them; that replaces the old folder without asking. If a run fails, the folder it just created is removed, so you are not left with half-finished results.
 
 `transcript.md` looks like this:
 

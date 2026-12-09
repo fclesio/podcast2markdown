@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	htmlpkg "html"
@@ -96,6 +97,31 @@ type alreadyDoneError struct{ dir string }
 
 func (e *alreadyDoneError) Error() string {
 	return fmt.Sprintf("already done: %s (use --force to redo)", e.dir)
+}
+
+// checkLegacyDone recognises a finished folder written by v0.1.0, which named
+// folders without the "__<id>" suffix. The folder only counts when its
+// metadata.json URL contains id, so a different item with the same title is
+// not mistaken for it.
+func checkLegacyDone(base, legacyName, id string) error {
+	if flagForce || legacyName == "" || id == "" {
+		return nil
+	}
+	dir := filepath.Join(base, legacyName)
+	if _, err := os.Stat(filepath.Join(dir, "transcript.md")); err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "metadata.json"))
+	if err != nil {
+		return nil
+	}
+	var meta struct {
+		URL string `json:"url"`
+	}
+	if json.Unmarshal(data, &meta) != nil || !strings.Contains(meta.URL, id) {
+		return nil
+	}
+	return &alreadyDoneError{dir: dir}
 }
 
 // checkDone returns an *alreadyDoneError when a folder for id under base
@@ -363,6 +389,9 @@ func runYouTube(videoURL, base string) (err error) {
 	if err := checkDone(base, item.VideoID); err != nil {
 		return err
 	}
+	if err := checkLegacyDone(base, sanitizePath(item.Title), item.VideoID); err != nil {
+		return err
+	}
 
 	outDir := filepath.Join(base, itemDirName(item.Title, item.VideoID))
 	cleanupOut, err := prepareOutDir(outDir)
@@ -499,6 +528,10 @@ func runSpotify(spotifyURL, base string) error {
 	item.SpotifyID = episodeID
 	item.SpotifyURL = spotifyURL
 	item.RSSURL = rssURL
+	if err := checkLegacyDone(base, sanitizePath(item.ShowName+"_"+item.Title), episodeID); err != nil {
+		p.done(item.Title)
+		return err
+	}
 	if flagLang != "" {
 		item.Language = flagLang
 	}

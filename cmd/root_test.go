@@ -354,3 +354,21 @@ func TestAudioURLExt(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckLegacyDone(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "Me_at_the_zoo")
+	os.MkdirAll(dir, 0755)
+	os.WriteFile(filepath.Join(dir, "transcript.md"), []byte("x"), 0644)
+	os.WriteFile(filepath.Join(dir, "metadata.json"), []byte(`{"url":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}`), 0644)
+
+	if err := checkLegacyDone(base, "Me_at_the_zoo", "jNQXAC9IVRw"); err == nil {
+		t.Error("v0.1.0 folder of the same video should count as done")
+	}
+	if err := checkLegacyDone(base, "Me_at_the_zoo", "otherVideoID"); err != nil {
+		t.Errorf("same title, different video must not count: %v", err)
+	}
+	if err := checkLegacyDone(base, "Missing", "jNQXAC9IVRw"); err != nil {
+		t.Errorf("no folder: %v", err)
+	}
+}
