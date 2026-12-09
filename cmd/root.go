@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -58,6 +59,7 @@ var (
 	flagRSS            string
 	flagForceWhisper   bool
 	flagFromFile       string
+	flagForce          bool
 )
 
 // defaultModelPath returns the model location used when --model is omitted.
@@ -80,7 +82,42 @@ func defaultModelPath() string {
 var (
 	reYouTube = regexp.MustCompile(`(?i)(youtu\.be/|youtube\.com/(watch|shorts|live|embed))`)
 	reSpotify = regexp.MustCompile(`open\.spotify\.com/episode/([A-Za-z0-9]+)`)
+	reYTID    = regexp.MustCompile(`(?i)(?:[?&]v=|youtu\.be/|/(?:shorts|live|embed)/)([A-Za-z0-9_-]{11})`)
 )
+
+// alreadyDoneError reports an item skipped because its folder already holds
+// a finished transcript.
+type alreadyDoneError struct{ dir string }
+
+func (e *alreadyDoneError) Error() string {
+	return fmt.Sprintf("already done: %s (use --force to redo)", e.dir)
+}
+
+// checkDone returns an *alreadyDoneError when a folder for id under base
+// already has transcript.md and metadata.json, unless --force is set.
+func checkDone(base, id string) error {
+	id = sanitizeID(id)
+	if flagForce || id == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() || (name != id && !strings.HasSuffix(name, "__"+id)) {
+			continue
+		}
+		dir := filepath.Join(base, name)
+		_, terr := os.Stat(filepath.Join(dir, "transcript.md"))
+		_, merr := os.Stat(filepath.Join(dir, "metadata.json"))
+		if terr == nil && merr == nil {
+			return &alreadyDoneError{dir: dir}
+		}
+	}
+	return nil
+}
 
 func Execute() {
 	if err := rootCmd.Execute(); err != nil {
@@ -126,6 +163,8 @@ func init() {
 		"RSS feed URL override for Spotify episodes (auto-discovered via iTunes when omitted)")
 	rootCmd.Flags().BoolVar(&flagForceWhisper, "force-whisper", false,
 		"Always use whisper, even if YouTube captions are available")
+	rootCmd.Flags().BoolVar(&flagForce, "force", false,
+		"Process items again even when their folder already has a transcript")
 	rootCmd.Flags().StringVar(&flagFromFile, "from-file", "",
 		"Read inputs from a file, one URL or path per line; blank lines and lines starting with # are skipped. Use - for stdin")
 }
@@ -199,7 +238,13 @@ func run(cmd *cobra.Command, args []string) error {
 	}
 
 	if len(inputs) == 1 {
-		return runOne(inputs[0], base)
+		err := runOne(inputs[0], base)
+		var done *alreadyDoneError
+		if errors.As(err, &done) {
+			fmt.Fprintln(os.Stderr, done.Error())
+			return nil
+		}
+		return err
 	}
 	return runBatch(inputs, base, runOne)
 }
@@ -213,16 +258,23 @@ const failedListName = "failed.txt"
 // one when nothing failed) and returns an error when any input failed.
 func runBatch(inputs []string, base string, runItem func(input, base string) error) error {
 	var failed []string
+	skipped := 0
 	for i, input := range inputs {
 		fmt.Fprintf(os.Stderr, "\n==> [%d/%d] %s\n", i+1, len(inputs), input)
-		if err := runItem(input, base); err != nil {
+		err := runItem(input, base)
+		var done *alreadyDoneError
+		switch {
+		case errors.As(err, &done):
+			fmt.Fprintf(os.Stderr, "[%d/%d] skipped, %v\n", i+1, len(inputs), err)
+			skipped++
+		case err != nil:
 			fmt.Fprintf(os.Stderr, "[%d/%d] failed: %v\n", i+1, len(inputs), err)
 			failed = append(failed, input)
 		}
 	}
 
-	ok := len(inputs) - len(failed)
-	fmt.Fprintf(os.Stderr, "\ndone: %d ok, %d failed\n", ok, len(failed))
+	ok := len(inputs) - len(failed) - skipped
+	fmt.Fprintf(os.Stderr, "\ndone: %d ok, %d skipped, %d failed\n", ok, skipped, len(failed))
 
 	listPath := filepath.Join(base, failedListName)
 	if len(failed) == 0 {
@@ -245,8 +297,16 @@ func runOne(input, base string) error {
 
 	switch {
 	case reYouTube.MatchString(input):
+		if m := reYTID.FindStringSubmatch(input); m != nil {
+			if err := checkDone(base, m[1]); err != nil {
+				return err
+			}
+		}
 		return runYouTube(input, base)
 	case reSpotify.MatchString(input):
+		if err := checkDone(base, reSpotify.FindStringSubmatch(input)[1]); err != nil {
+			return err
+		}
 		return runSpotify(input, base)
 	case strings.HasPrefix(input, "http://") || strings.HasPrefix(input, "https://"):
 		return fmt.Errorf("bare HTTP URL not supported. For Spotify episodes, use a Spotify URL with --rss <feed-url>. For RSS feeds without a Spotify URL, use a Spotify episode link or process the MP3 locally.")
@@ -275,6 +335,9 @@ func runYouTube(videoURL, base string) (err error) {
 		item.Language = flagLang
 	}
 	p.done(item.Title)
+	if err := checkDone(base, item.VideoID); err != nil {
+		return err
+	}
 
 	outDir := filepath.Join(base, itemDirName(item.Title, item.VideoID))
 	cleanupOut, err := prepareOutDir(outDir)
@@ -510,6 +573,9 @@ func runLocalFile(filePath, base string) (err error) {
 	id, err := fileID(abs)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", filePath, err)
+	}
+	if err := checkDone(base, id); err != nil {
+		return err
 	}
 	outDir := filepath.Join(base, itemDirName(titleBase, id))
 	cleanupOut, err := prepareOutDir(outDir)

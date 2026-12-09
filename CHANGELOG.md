@@ -7,6 +7,7 @@ All notable changes to podcast2markdown are documented here.
 ### Added
 - Process many items in one run: pass several links or files, or a list with `--from-file <file>` (one per line, `#` comments, `-` for stdin). Progress shows `[n/total]` per item
 - With several inputs, a failed item no longer stops the run. A summary is printed at the end, failed inputs are written to `failed.txt` in the output folder for `--from-file`, and the exit code is non-zero when any item failed
+- Items whose folder already has `transcript.md` and `metadata.json` are skipped, so rerunning a list resumes where it stopped. `--force` processes them again
 
 ### Changed
 - **Breaking:** output folders are now named `<Title>__<id>` (YouTube video ID, Spotify episode ID, or a fingerprint of a local file), so items with the same title no longer overwrite each other. Re-running an episode processed by an older version creates a new folder next to the old one

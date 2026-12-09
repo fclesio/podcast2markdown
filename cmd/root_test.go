@@ -221,3 +221,61 @@ func TestRunBatchContinuesAndListsFailures(t *testing.T) {
 		t.Fatalf("stale failed list should be removed, stat err = %v", err)
 	}
 }
+
+func TestYouTubeIDFromURL(t *testing.T) {
+	cases := map[string]string{
+		"https://www.youtube.com/watch?v=fij_ixfjiZE":            "fij_ixfjiZE",
+		"https://www.youtube.com/watch?list=x&v=fij_ixfjiZE&t=3": "fij_ixfjiZE",
+		"https://youtu.be/fij_ixfjiZE?si=abc":                    "fij_ixfjiZE",
+		"https://www.youtube.com/shorts/fij_ixfjiZE":             "fij_ixfjiZE",
+		"https://www.youtube.com/live/fij_ixfjiZE":               "fij_ixfjiZE",
+	}
+	for in, want := range cases {
+		m := reYTID.FindStringSubmatch(in)
+		if m == nil || m[1] != want {
+			t.Errorf("reYTID on %q = %v, want %q", in, m, want)
+		}
+	}
+}
+
+func TestCheckDone(t *testing.T) {
+	base := t.TempDir()
+	done := filepath.Join(base, "Some_Title__fij_ixfjiZE")
+	half := filepath.Join(base, "Other__abcdefghijk")
+	os.MkdirAll(done, 0755)
+	os.MkdirAll(half, 0755)
+	os.WriteFile(filepath.Join(done, "transcript.md"), []byte("x"), 0644)
+	os.WriteFile(filepath.Join(done, "metadata.json"), []byte("{}"), 0644)
+	os.WriteFile(filepath.Join(half, "transcript.md"), []byte("x"), 0644)
+
+	if err := checkDone(base, "fij_ixfjiZE"); err == nil {
+		t.Error("finished folder should be reported as done")
+	}
+	if err := checkDone(base, "abcdefghijk"); err != nil {
+		t.Errorf("folder without metadata.json is not done: %v", err)
+	}
+	if err := checkDone(base, "ixfjiZE"); err != nil {
+		t.Errorf("partial id must not match: %v", err)
+	}
+	flagForce = true
+	defer func() { flagForce = false }()
+	if err := checkDone(base, "fij_ixfjiZE"); err != nil {
+		t.Errorf("--force must bypass the check: %v", err)
+	}
+}
+
+func TestRunBatchCountsSkippedAsSuccess(t *testing.T) {
+	base := t.TempDir()
+	runItem := func(input, _ string) error {
+		if input == "old" {
+			return &alreadyDoneError{dir: "x"}
+		}
+		return nil
+	}
+	if err := runBatch([]string{"old", "new"}, base, runItem); err != nil {
+		t.Fatalf("skipped items must not fail the run: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(base, failedListName)); !os.IsNotExist(err) {
+		t.Fatal("no failed list expected")
+	}
+}

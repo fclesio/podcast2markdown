@@ -176,7 +176,7 @@ LIST
 ./podcast2markdown --from-file list.txt
 ```
 
-If one item fails, the rest still run. At the end you get a summary (`done: 118 ok, 2 failed`) and the failed links are written to `failed.txt` in the output folder, so you can try them again:
+If one item fails, the rest still run. At the end you get a summary (`done: 100 ok, 18 skipped, 2 failed`) and the failed links are written to `failed.txt` in the output folder, so you can try them again:
 
 ```bash
 ./podcast2markdown --from-file podcast2markdown-output/failed.txt
@@ -211,6 +211,7 @@ Works for English, Brazilian Portuguese, and German.
 | `--download-video` | `false` | Also save the YouTube video as `video.mp4`. Separate from `--save-media` |
 | `--no-timestamps` | `false` | Leave the `[HH:MM:SS]` markers out of the text |
 | `--block-words` | `200` | Roughly how many words to put in each paragraph |
+| `--force` | `false` | Process items again even when their folder already has a finished transcript |
 | `--from-file` | none | Text file with one link or path per line. Blank lines and `#` lines are skipped. `-` reads from stdin |
 | `--rss` | none | The show's feed address, for when the Spotify lookup does not find it |
 | `--force-whisper` | `false` | Transcribe the audio even when YouTube subtitles are available |
@@ -234,7 +235,7 @@ podcast2markdown-output/
 
 The `<id>` at the end of the folder name tells items apart: the YouTube video ID, the Spotify episode ID, or for a file on your computer a short fingerprint of its contents. Two videos with the same title get their own folders, and the same episode always goes to the same folder.
 
-Running the same episode twice replaces the old folder without asking. If a run fails, the folder it just created is removed, so you are not left with half-finished results.
+If an item already has a finished folder (with `transcript.md` and `metadata.json`), it is skipped, so you can run the same list again after a crash or after adding links and only the new ones are processed. Pass `--force` to redo them; that replaces the old folder without asking. If a run fails, the folder it just created is removed, so you are not left with half-finished results.
 
 `transcript.md` looks like this:
 
