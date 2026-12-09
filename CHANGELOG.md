@@ -2,7 +2,9 @@
 
 All notable changes to podcast2markdown are documented here.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-09
+
+More kinds of links (Apple Podcasts, direct audio files), YouTube subtitles that are never a machine translation, Portuguese and German titles that no longer break folder names, and faster long lists.
 
 ### Added
 - Apple Podcasts episode links (`podcasts.apple.com/...?i=<id>`): the show feed is found through Apple and the episode matched in it. `metadata.json` reports `"source": "apple"`
