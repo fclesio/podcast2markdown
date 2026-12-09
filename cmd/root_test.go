@@ -117,3 +117,22 @@ func TestPrepareOutDirKeepsExistingFolderOnFailure(t *testing.T) {
 		t.Fatalf("folder from an earlier run must not be removed: %v", err)
 	}
 }
+
+func TestEnclosureExt(t *testing.T) {
+	cases := []struct {
+		url, mime, want string
+	}{
+		{"https://cdn.example.com/ep1.mp3?token=abc", "", ".mp3"},
+		{"https://cdn.example.com/ep1.M4A", "audio/mpeg", ".m4a"},
+		{"https://cdn.example.com/stream/12345", "audio/x-m4a", ".m4a"},
+		{"https://cdn.example.com/stream/12345", "audio/aac; charset=binary", ".aac"},
+		{"https://cdn.example.com/track.php?id=1", "audio/ogg", ".ogg"},
+		{"https://cdn.example.com/stream/12345", "", ".mp3"},
+		{"https://cdn.example.com/stream/12345", "application/octet-stream", ".mp3"},
+	}
+	for _, tc := range cases {
+		if got := enclosureExt(tc.url, tc.mime); got != tc.want {
+			t.Errorf("enclosureExt(%q, %q) = %q, want %q", tc.url, tc.mime, got, tc.want)
+		}
+	}
+}

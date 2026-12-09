@@ -6,7 +6,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -98,7 +100,7 @@ func init() {
 	rootCmd.Flags().StringVarP(&flagOutput, "output", "o", "",
 		"Output directory (default ./podcast2markdown-output/ or $PODCAST2MARKDOWN_OUTPUT)")
 	rootCmd.Flags().BoolVar(&flagSaveMedia, "save-media", false,
-		"Keep downloaded media: Spotify -> episode.mp3, YouTube -> audio, local -> copy of input")
+		"Keep downloaded media: Spotify -> episode.<ext>, YouTube -> audio.<ext>, local -> copy of input")
 	rootCmd.Flags().BoolVar(&flagDownloadVideo, "download-video", false,
 		"Download and save video.mp4 for YouTube (independent of --save-media)")
 	rootCmd.Flags().BoolVar(&flagNoTimestamps, "no-timestamps", false,
@@ -337,7 +339,7 @@ func runPodcastItem(item *content.Item, base string) (err error) {
 	}
 	defer cleanupOut(&err)
 
-	mediaPath := filepath.Join(outDir, "episode.mp3")
+	mediaPath := filepath.Join(outDir, "episode"+enclosureExt(item.EnclosureURL, item.EnclosureType))
 	p := newProgress("download")
 	p.set(filepath.Base(mediaPath))
 	if err := downloadEnclosure(item.EnclosureURL, mediaPath, p); err != nil {
@@ -362,6 +364,35 @@ func runPodcastItem(item *content.Item, base string) (err error) {
 	}
 
 	return finalise(item, segments, outDir)
+}
+
+// enclosureExt picks the file extension for a podcast episode: from the
+// enclosure URL when it names a known audio format, else from the MIME type
+// the feed declares, else ".mp3", the most common podcast format.
+func enclosureExt(enclosureURL, mimeType string) string {
+	known := map[string]bool{".mp3": true, ".m4a": true, ".mp4": true, ".aac": true,
+		".ogg": true, ".oga": true, ".opus": true, ".wav": true, ".flac": true}
+	if u, err := url.Parse(enclosureURL); err == nil {
+		if ext := strings.ToLower(path.Ext(u.Path)); known[ext] {
+			return ext
+		}
+	}
+	mime := strings.ToLower(strings.TrimSpace(strings.SplitN(mimeType, ";", 2)[0]))
+	switch mime {
+	case "audio/mp4", "audio/x-m4a", "audio/m4a", "video/mp4":
+		return ".m4a"
+	case "audio/aac", "audio/aacp":
+		return ".aac"
+	case "audio/ogg", "application/ogg":
+		return ".ogg"
+	case "audio/opus":
+		return ".opus"
+	case "audio/wav", "audio/x-wav", "audio/wave":
+		return ".wav"
+	case "audio/flac", "audio/x-flac":
+		return ".flac"
+	}
+	return ".mp3"
 }
 
 // runLocalFile transcribes a local audio file.

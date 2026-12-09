@@ -180,7 +180,7 @@ Works for English, Brazilian Portuguese, and German.
 | `--model` | see [Where the speech model lives](#where-the-speech-model-lives) | Path to the speech model file. If you set this yourself, nothing is downloaded for you |
 | `--lang` | worked out for you | Language of the audio: `en`, `pt`, `de`, `auto` |
 | `-o, --output` | `./podcast2markdown-output` | Folder to write results into. You can also set `$PODCAST2MARKDOWN_OUTPUT` |
-| `--save-media` | `false` | Keep the downloaded audio. Spotify keeps `episode.mp3`, YouTube keeps the audio, a local file is copied |
+| `--save-media` | `false` | Keep the downloaded audio. Spotify keeps `episode.<ext>` (`.mp3`, `.m4a`, whatever the show publishes), YouTube keeps `audio.<ext>`, a local file is copied |
 | `--download-video` | `false` | Also save the YouTube video as `video.mp4`. Separate from `--save-media` |
 | `--no-timestamps` | `false` | Leave the `[HH:MM:SS]` markers out of the text |
 | `--block-words` | `200` | Roughly how many words to put in each paragraph |
@@ -199,7 +199,7 @@ podcast2markdown-output/
   <Title_Of_The_Episode>/
     transcript.md       always
     metadata.json       always
-    episode.mp3         Spotify, only with --save-media
+    episode.*           Spotify, only with --save-media
     audio.*             YouTube, only with --save-media
     video.mp4           YouTube, only with --download-video
 ```
