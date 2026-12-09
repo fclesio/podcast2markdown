@@ -166,3 +166,27 @@ func TestFileIDFollowsContents(t *testing.T) {
 		t.Fatalf("ids: a=%q b=%q c=%q", ida, idb, idc)
 	}
 }
+
+func TestReadInputList(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "list.txt")
+	os.WriteFile(p, []byte("# my list\n\nhttps://youtu.be/fij_ixfjiZE\n  ./ep.mp3  \r\n# done\nhttps://open.spotify.com/episode/26oID8OpccbtqB5Ai98Wme\n"), 0644)
+	got, err := readInputList(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"https://youtu.be/fij_ixfjiZE", "./ep.mp3", "https://open.spotify.com/episode/26oID8OpccbtqB5Ai98Wme"}
+	if len(got) != len(want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("line %d: got %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestReadInputListMissingFile(t *testing.T) {
+	if _, err := readInputList(filepath.Join(t.TempDir(), "nope.txt")); err == nil {
+		t.Fatal("want error for a missing list file")
+	}
+}

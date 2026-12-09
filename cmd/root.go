@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -56,6 +57,7 @@ var (
 	flagVerbose        bool
 	flagRSS            string
 	flagForceWhisper   bool
+	flagFromFile       string
 )
 
 // defaultModelPath returns the model location used when --model is omitted.
@@ -87,11 +89,16 @@ func Execute() {
 }
 
 var rootCmd = &cobra.Command{
-	Use:     "podcast2markdown <URL|FILE>",
+	Use:     "podcast2markdown <URL|FILE>... | --from-file <list>",
 	Short:   "Transcribe YouTube videos and podcast episodes to Markdown",
 	Version: version,
-	Args:    cobra.ExactArgs(1),
-	RunE:    run,
+	Args: func(cmd *cobra.Command, args []string) error {
+		if len(args) == 0 && flagFromFile == "" {
+			return fmt.Errorf("give at least one URL or file, or a list with --from-file")
+		}
+		return nil
+	},
+	RunE: run,
 }
 
 func init() {
@@ -119,6 +126,33 @@ func init() {
 		"RSS feed URL override for Spotify episodes (auto-discovered via iTunes when omitted)")
 	rootCmd.Flags().BoolVar(&flagForceWhisper, "force-whisper", false,
 		"Always use whisper, even if YouTube captions are available")
+	rootCmd.Flags().StringVar(&flagFromFile, "from-file", "",
+		"Read inputs from a file, one URL or path per line; blank lines and lines starting with # are skipped. Use - for stdin")
+}
+
+// readInputList reads one input per line from path ("-" means stdin),
+// skipping blank lines and lines that start with #.
+func readInputList(path string) ([]string, error) {
+	var r io.Reader = os.Stdin
+	if path != "-" {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		r = f
+	}
+	var inputs []string
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		inputs = append(inputs, line)
+	}
+	return inputs, sc.Err()
 }
 
 func resolveOutputBase() string {
@@ -143,13 +177,36 @@ func resolveOutputBase() string {
 }
 
 func run(cmd *cobra.Command, args []string) error {
-	input := args[0]
+	inputs := args
+	if flagFromFile != "" {
+		list, err := readInputList(flagFromFile)
+		if err != nil {
+			return fmt.Errorf("read --from-file: %w", err)
+		}
+		inputs = append(inputs, list...)
+	}
+	if len(inputs) == 0 {
+		return fmt.Errorf("no inputs: %s has no URLs or paths", flagFromFile)
+	}
 
 	base := resolveOutputBase()
 	if flagOutput == "" && os.Getenv(envOutputDir) == "" {
 		fmt.Fprintf(os.Stderr, "output -> %s/ (override with -o or $%s)\n", base, envOutputDir)
 	}
 
+	for i, input := range inputs {
+		if len(inputs) > 1 {
+			fmt.Fprintf(os.Stderr, "\n==> [%d/%d] %s\n", i+1, len(inputs), input)
+		}
+		if err := runOne(input, base); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// runOne processes a single URL or file path.
+func runOne(input, base string) error {
 	input = resolver.ExpandYouTubeURL(input)
 
 	switch {

@@ -97,7 +97,8 @@ just model
 ## Usage
 
 ```
-podcast2markdown <URL|FILE> [flags]
+podcast2markdown <URL|FILE>... [flags]
+podcast2markdown --from-file <list> [flags]
 ```
 
 The program works out what you gave it:
@@ -159,6 +160,24 @@ To keep the audio file afterwards:
 ./podcast2markdown ./interview.m4a --lang en --no-timestamps
 ```
 
+### Many at once
+
+Pass several links or files, or put them in a text file, one per line. Blank lines and lines starting with `#` are skipped.
+
+```bash
+./podcast2markdown "https://youtu.be/fij_ixfjiZE" ./recording.mp3
+
+cat > list.txt <<'LIST'
+# interviews
+https://www.youtube.com/watch?v=fij_ixfjiZE
+https://open.spotify.com/episode/26oID8OpccbtqB5Ai98Wme
+./recording.mp3
+LIST
+./podcast2markdown --from-file list.txt
+```
+
+Use `--from-file -` to read the list from another program. Each item is shown as `==> [3/120] <link>` as it starts. Flags apply to every item, so `--rss` only makes sense when every Spotify link in the run is from the same show.
+
 ### Tidying up the text afterwards
 
 Raw speech-to-text has no punctuation, no capital letters, and plenty of "um" and "you know". You can have a language model running on your own machine clean that up. This needs Ollama, and it is off unless you ask for it.
@@ -184,6 +203,7 @@ Works for English, Brazilian Portuguese, and German.
 | `--download-video` | `false` | Also save the YouTube video as `video.mp4`. Separate from `--save-media` |
 | `--no-timestamps` | `false` | Leave the `[HH:MM:SS]` markers out of the text |
 | `--block-words` | `200` | Roughly how many words to put in each paragraph |
+| `--from-file` | none | Text file with one link or path per line. Blank lines and `#` lines are skipped. `-` reads from stdin |
 | `--rss` | none | The show's feed address, for when the Spotify lookup does not find it |
 | `--force-whisper` | `false` | Transcribe the audio even when YouTube subtitles are available |
 | `--llm` | none | Name of the Ollama model to clean up the text. Off unless you set it |
