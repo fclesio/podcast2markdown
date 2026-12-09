@@ -288,6 +288,10 @@ func run(cmd *cobra.Command, args []string) error {
 	return runBatch(inputs, base, runOne)
 }
 
+// inBatch is set while runBatch runs, so per-item hints are printed once at
+// the end instead of after every item.
+var inBatch bool
+
 // failedListName is written to the output folder after a run with several
 // inputs, holding the ones that failed, ready for --from-file.
 const failedListName = "failed.txt"
@@ -296,6 +300,8 @@ const failedListName = "failed.txt"
 // summary, writes the failed inputs to failed.txt in base (removing a stale
 // one when nothing failed) and returns an error when any input failed.
 func runBatch(inputs []string, base string, runItem func(input, base string) error) error {
+	inBatch = true
+	defer func() { inBatch = false }()
 	var failed []string
 	skipped := 0
 	for i, input := range inputs {
@@ -314,6 +320,9 @@ func runBatch(inputs []string, base string, runItem func(input, base string) err
 
 	ok := len(inputs) - len(failed) - skipped
 	fmt.Fprintf(os.Stderr, "\ndone: %d ok, %d skipped, %d failed\n", ok, skipped, len(failed))
+	if ok > 0 {
+		fmt.Fprintf(os.Stderr, "summarise any of them with /pod2md <folder>/transcript.md\n")
+	}
 
 	listPath := filepath.Join(base, failedListName)
 	if len(failed) == 0 {
@@ -875,7 +884,9 @@ func finalise(item *content.Item, segments []transcriber.Segment, outDir string)
 		return fmt.Errorf("write metadata.json: %w", err)
 	}
 	p.done(mdPath)
-	fmt.Fprintf(os.Stderr, "run /pod2md %s to summarise\n", mdPath)
+	if !inBatch {
+		fmt.Fprintf(os.Stderr, "run /pod2md %s to summarise\n", mdPath)
+	}
 	return nil
 }
 
