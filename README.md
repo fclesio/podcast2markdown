@@ -198,7 +198,7 @@ ollama pull llama3.2:3b
   --llm llama3.2:3b
 ```
 
-Works for English, Brazilian Portuguese, and German.
+Works for English, Brazilian Portuguese, and German. Before anything is transcribed, the program checks that Ollama is running and has the model, and stops with a clear message if not. If some paragraphs cannot be cleaned during the run, they are kept as transcribed and a warning says how many.
 
 ## Flags
 

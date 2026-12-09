@@ -99,3 +99,40 @@ func Clean(model, baseURL, text string) (string, error) {
 	}
 	return stripPreamble(raw), nil
 }
+
+// Check confirms, before any transcription starts, that the Ollama server
+// answers and has the model, so a typo or a stopped server is reported at
+// once instead of being noticed after a long transcription.
+// baseURL empty -> DefaultURL.
+func Check(model, baseURL string) error {
+	if baseURL == "" {
+		baseURL = DefaultURL
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(baseURL + "/api/tags")
+	if err != nil {
+		return fmt.Errorf("ollama is not answering at %s (start it with `ollama serve`): %w", baseURL, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("ollama at %s returned %d", baseURL, resp.StatusCode)
+	}
+	var tags struct {
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tags); err != nil {
+		return fmt.Errorf("ollama model list: %w", err)
+	}
+	want := model
+	if !strings.Contains(want, ":") {
+		want += ":latest"
+	}
+	for _, m := range tags.Models {
+		if m.Name == model || m.Name == want {
+			return nil
+		}
+	}
+	return fmt.Errorf("ollama has no model %q (get it with `ollama pull %s`)", model, model)
+}

@@ -6,6 +6,7 @@ All notable changes to podcast2markdown are documented here.
 
 ### Fixed
 - Long titles with accented letters no longer fail with `illegal byte sequence`: folder names are now cut between characters, not inside one
+- `--llm` no longer fails silently: the program checks up front that Ollama is running and has the model, and warns when paragraphs could not be cleaned during the run
 
 ## [0.2.0] - 2026-12-09
 

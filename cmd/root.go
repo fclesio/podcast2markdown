@@ -235,6 +235,12 @@ func run(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("no inputs: %s has no URLs or paths", flagFromFile)
 	}
 
+	if flagLLM != "" {
+		if err := llm.Check(flagLLM, ""); err != nil {
+			return fmt.Errorf("--llm: %w", err)
+		}
+	}
+
 	base := resolveOutputBase()
 	if flagOutput == "" && os.Getenv(envOutputDir) == "" {
 		fmt.Fprintf(os.Stderr, "output -> %s/ (override with -o or $%s)\n", base, envOutputDir)
@@ -686,17 +692,24 @@ func finalise(item *content.Item, segments []transcriber.Segment, outDir string)
 		BlockWords:       flagBlockWords,
 		CleanConcurrency: flagLLMConcurrency,
 	}
+	var cleanFailed atomic.Int64
+	var firstCleanErr atomic.Value
 	if flagLLM != "" {
 		model := flagLLM
 		opts.CleanFn = func(text string) string {
 			cleaned, cerr := llm.Clean(model, "", text)
 			if cerr != nil {
+				cleanFailed.Add(1)
+				firstCleanErr.CompareAndSwap(nil, cerr.Error())
 				return text
 			}
 			return cleaned
 		}
 	}
 	md := renderer.Render(item, segments, opts)
+	if n := cleanFailed.Load(); n > 0 {
+		fmt.Fprintf(os.Stderr, "warning: --llm could not clean %d paragraph(s), left as transcribed: %v\n", n, firstCleanErr.Load())
+	}
 	mdPath := filepath.Join(outDir, "transcript.md")
 	if err := os.WriteFile(mdPath, []byte(md), 0644); err != nil {
 		p.fail()
