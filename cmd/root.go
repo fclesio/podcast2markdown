@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	htmlpkg "html"
 	"io"
 	"net"
 	"net/http"
@@ -904,8 +905,7 @@ func scrapeSpotifyTitle(spotifyURL string) string {
 }
 
 // scrapeSpotifyMeta fetches the Spotify episode page and returns the episode
-// title and the show name. Show name is parsed from the og:description meta,
-// which Spotify renders as "Listen to this episode from <Show> on Spotify.".
+// title and the show name.
 func scrapeSpotifyMeta(spotifyURL string) (episodeTitle, showName string) {
 	client := &http.Client{Timeout: 10 * time.Second}
 	req, err := http.NewRequest("GET", spotifyURL, nil)
@@ -920,24 +920,46 @@ func scrapeSpotifyMeta(spotifyURL string) (episodeTitle, showName string) {
 
 	body := make([]byte, 128*1024)
 	n, _ := io.ReadFull(resp.Body, body)
-	html := string(body[:n])
+	return parseSpotifyPage(string(body[:n]))
+}
 
-	episodeTitle = extractTag(html, "<title>", "</title>")
-	for _, suffix := range []string{" | Podcast on Spotify", " | Spotify"} {
-		if idx := strings.LastIndex(episodeTitle, suffix); idx != -1 {
-			episodeTitle = episodeTitle[:idx]
+// parseSpotifyPage reads the episode title and show name from a Spotify
+// episode page. Spotify changes its markup now and then, so each field is
+// taken from the first source that has it:
+//
+//	title: og:title, else <title> without Spotify's " | ..." suffix
+//	show:  og:description ("<Show> · Episode"), else the description
+//	       ("Listen to this episode from <Show> on Spotify."), else a
+//	       " - <Show>" suffix on the title
+func parseSpotifyPage(page string) (episodeTitle, showName string) {
+	episodeTitle = metaContent(page, "og:title")
+	if episodeTitle == "" {
+		episodeTitle = extractTag(page, "<title>", "</title>")
+		for _, suffix := range []string{" | Listen to the Podcast on Spotify", " | Podcast on Spotify", " | Spotify"} {
+			if idx := strings.LastIndex(episodeTitle, suffix); idx != -1 {
+				episodeTitle = episodeTitle[:idx]
+			}
 		}
 	}
-	episodeTitle = strings.TrimSpace(episodeTitle)
+	episodeTitle = strings.TrimSpace(htmlpkg.UnescapeString(episodeTitle))
 
-	showName = extractShowFromDescription(metaContent(html, "og:description"))
+	ogDesc := metaContent(page, "og:description")
+	if i := strings.Index(ogDesc, " · "); i > 0 {
+		showName = ogDesc[:i]
+	}
+	if showName == "" {
+		showName = extractShowFromDescription(ogDesc)
+	}
+	if showName == "" {
+		showName = extractShowFromDescription(metaContent(page, "description"))
+	}
 	if showName == "" {
 		// Fallback: Spotify often appends " - <Show>" to the episode title.
 		if idx := strings.LastIndex(episodeTitle, " - "); idx != -1 {
-			showName = strings.TrimSpace(episodeTitle[idx+3:])
+			showName = episodeTitle[idx+3:]
 		}
 	}
-	return episodeTitle, showName
+	return episodeTitle, strings.TrimSpace(htmlpkg.UnescapeString(showName))
 }
 
 // extractTag returns the text between open and close, trimmed.
@@ -954,10 +976,13 @@ func extractTag(html, open, close string) string {
 	return strings.TrimSpace(rest[:end])
 }
 
-// metaContent returns the content attribute of a <meta property="<prop>"> tag.
+// metaContent returns the content attribute of a <meta property="<prop>">
+// or <meta name="<prop>"> tag.
 func metaContent(html, prop string) string {
-	needle := `property="` + prop + `"`
-	idx := strings.Index(html, needle)
+	idx := strings.Index(html, `property="`+prop+`"`)
+	if idx == -1 {
+		idx = strings.Index(html, `name="`+prop+`"`)
+	}
 	if idx == -1 {
 		return ""
 	}

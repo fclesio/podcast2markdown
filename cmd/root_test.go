@@ -279,3 +279,35 @@ func TestRunBatchCountsSkippedAsSuccess(t *testing.T) {
 		t.Fatal("no failed list expected")
 	}
 }
+
+func TestParseSpotifyPage(t *testing.T) {
+	cases := []struct {
+		name, page, title, show string
+	}{
+		{
+			name: "current markup",
+			page: `<title>Can&#x27;t Stop | Listen to the Podcast on Spotify</title>
+<meta name="description" content="Listen to this episode from The Show on Spotify. Long text."/>
+<meta property="og:title" content="Can&#x27;t Stop"/>
+<meta property="og:description" content="The Show · Episode"/>`,
+			title: "Can't Stop", show: "The Show",
+		},
+		{
+			name: "older markup",
+			page: `<title>Episode One | Podcast on Spotify</title>
+<meta property="og:description" content="Listen to this episode from Old Show on Spotify."/>`,
+			title: "Episode One", show: "Old Show",
+		},
+		{
+			name:  "title suffix only",
+			page:  `<title>Episode Two - Tail Show | Spotify</title>`,
+			title: "Episode Two - Tail Show", show: "Tail Show",
+		},
+	}
+	for _, tc := range cases {
+		title, show := parseSpotifyPage(tc.page)
+		if title != tc.title || show != tc.show {
+			t.Errorf("%s: got (%q, %q), want (%q, %q)", tc.name, title, show, tc.title, tc.show)
+		}
+	}
+}
