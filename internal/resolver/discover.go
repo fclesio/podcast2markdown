@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/fclesio/podcast2markdown/internal/useragent"
 )
 
 // itunesResult is a single entry from the iTunes Search API.
@@ -127,7 +129,7 @@ func itunesSearch(params map[string]string) ([]itunesResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "podcast2markdown/1.0 (RSS discovery)")
+	req.Header.Set("User-Agent", useragent.String)
 
 	resp, err := client.Do(req)
 	if err != nil {

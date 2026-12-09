@@ -14,6 +14,7 @@ All notable changes to podcast2markdown are documented here.
 
 ### Fixed
 - Spotify links work again: the episode title and show name are read from the current Spotify page markup (`og:title`, `og:description`), with the older formats kept as fallbacks. Before, the show name came back empty and the feed lookup always failed
+- Feeds and episodes hosted on art19 (and hosts with the same rule) load again: requests now send a browser-compatible User-Agent, where the old one made the host stall for 30 seconds and answer 503
 - An error while processing an item no longer prints the full usage text after the error message
 - Podcast audio downloads no longer hang forever: the server must answer within 30 seconds and data must keep arriving, or the download is retried
 - A failed run no longer leaves an empty or half-written folder behind. Folders from earlier runs are left alone

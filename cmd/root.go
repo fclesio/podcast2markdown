@@ -32,6 +32,7 @@ import (
 	"github.com/fclesio/podcast2markdown/internal/renderer"
 	"github.com/fclesio/podcast2markdown/internal/resolver"
 	"github.com/fclesio/podcast2markdown/internal/transcriber"
+	"github.com/fclesio/podcast2markdown/internal/useragent"
 	"github.com/spf13/cobra"
 )
 
@@ -767,7 +768,7 @@ func downloadFileTo(url, dest string, p *progress) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "podcast2markdown/1.0")
+	req.Header.Set("User-Agent", useragent.String)
 	resp, err := newDownloadClient().Do(req)
 	if err != nil {
 		if stalled.Load() {

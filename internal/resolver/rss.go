@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/fclesio/podcast2markdown/internal/content"
+	"github.com/fclesio/podcast2markdown/internal/useragent"
 	"github.com/mmcdole/gofeed"
 )
 
@@ -20,7 +21,7 @@ func FetchAndMatch(rssURL, episodeTitle string, publishedAt time.Time) (*content
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "podcast2markdown/1.0 (RSS reader)")
+	req.Header.Set("User-Agent", useragent.String)
 
 	resp, err := client.Do(req)
 	if err != nil {
