@@ -213,59 +213,71 @@ func runYouTube(videoURL, base string) (err error) {
 		}
 	}
 
+	videoPath := ""
 	if flagDownloadVideo {
 		p := newProgress("download")
 		p.set("video.mp4")
-		dst := filepath.Join(outDir, "video.mp4")
-		if err := resolver.DownloadYTVideo(videoURL, dst, verboseWriter()); err != nil {
+		videoPath = filepath.Join(outDir, "video.mp4")
+		if err := resolver.DownloadYTVideo(videoURL, videoPath, verboseWriter()); err != nil {
 			p.fail()
 			return fmt.Errorf("download video: %w", err)
 		}
 		p.done("saved")
 	}
 
-	if len(segments) == 0 {
-		mediaPath, cleanup, err := downloadYouTubeMedia(videoURL, outDir)
-		if err != nil {
-			return err
+	needTranscript := len(segments) == 0
+	if needTranscript || flagSaveMedia {
+		// Whisper can read the saved video directly, so only fetch the
+		// audio track when it is kept or when there is no video to use.
+		mediaPath := videoPath
+		if flagSaveMedia || mediaPath == "" {
+			mediaPath, err = downloadYouTubeAudio(videoURL, outDir)
+			if err != nil {
+				return err
+			}
+			if flagSaveMedia {
+				_, _ = audio.EmbedM4AMetadata(mediaPath, item, verboseWriter())
+			} else {
+				defer os.Remove(mediaPath)
+			}
 		}
-		if flagSaveMedia {
-			stderr := verboseWriter()
-			_ = id3.Write(mediaPath, item)
-			_, _ = audio.EmbedM4AMetadata(mediaPath, item, stderr)
+		if needTranscript {
+			segments, err = transcribeAudio(mediaPath, item.Language)
+			if err != nil {
+				return err
+			}
 		}
-		segments, err = transcribeAudio(mediaPath, item.Language)
-		if err != nil {
-			return err
-		}
-		cleanup()
 	}
 
 	return finalise(item, segments, outDir)
 }
 
-// downloadYouTubeMedia downloads either video.mp4 (save-media) or temp audio.
-// Returns (path, cleanupFn, err).
-func downloadYouTubeMedia(videoURL, outDir string) (string, func(), error) {
+// downloadYouTubeAudio fetches the audio track. With --save-media it is kept
+// as audio.<ext>; otherwise it is a temporary file the caller removes.
+func downloadYouTubeAudio(videoURL, outDir string) (string, error) {
 	p := newProgress("download")
 	if flagSaveMedia {
-		p.set("video.mp4")
-		dst := filepath.Join(outDir, "video.mp4")
-		if err := resolver.DownloadYTVideo(videoURL, dst, verboseWriter()); err != nil {
-			p.fail()
-			return "", nil, fmt.Errorf("download video: %w", err)
-		}
-		p.done("saved")
-		return dst, func() {}, nil
+		p.set("audio")
+	} else {
+		p.set("audio (temp)")
 	}
-	p.set("audio (temp)")
 	tmpPath, err := resolver.DownloadYTAudio(videoURL, outDir, verboseWriter())
 	if err != nil {
 		p.fail()
-		return "", nil, fmt.Errorf("download audio: %w", err)
+		return "", fmt.Errorf("download audio: %w", err)
 	}
-	p.done("ready")
-	return tmpPath, func() { os.Remove(tmpPath) }, nil
+	if !flagSaveMedia {
+		p.done("ready")
+		return tmpPath, nil
+	}
+	dst := filepath.Join(outDir, "audio"+filepath.Ext(tmpPath))
+	if err := os.Rename(tmpPath, dst); err != nil {
+		p.fail()
+		os.Remove(tmpPath)
+		return "", fmt.Errorf("save audio: %w", err)
+	}
+	p.done(filepath.Base(dst))
+	return dst, nil
 }
 
 // runSpotify resolves a Spotify episode to its RSS feed (auto-discovering the
