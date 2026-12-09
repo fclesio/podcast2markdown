@@ -1,13 +1,16 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -496,9 +499,46 @@ func downloadEnclosure(url, dest string, p *progress) error {
 	return fmt.Errorf("after %d attempts: %w", maxAttempts, lastErr)
 }
 
+// Download limits. A podcast file can take a long time to arrive, so there is
+// no cap on the whole transfer; instead the connection must answer quickly and
+// data must keep flowing. Variables so tests can shorten them.
+var (
+	downloadConnectTimeout = 30 * time.Second
+	downloadStallTimeout   = 60 * time.Second
+)
+
+func newDownloadClient() *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: downloadConnectTimeout}).DialContext,
+			TLSHandshakeTimeout:   downloadConnectTimeout,
+			ResponseHeaderTimeout: downloadConnectTimeout,
+		},
+	}
+}
+
 func downloadFileTo(url, dest string, p *progress) error {
-	resp, err := http.Get(url)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Cancel the request when no data arrives for downloadStallTimeout.
+	var stalled atomic.Bool
+	watchdog := time.AfterFunc(downloadStallTimeout, func() {
+		stalled.Store(true)
+		cancel()
+	})
+	defer watchdog.Stop()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "podcast2markdown/1.0")
+	resp, err := newDownloadClient().Do(req)
+	if err != nil {
+		if stalled.Load() {
+			return fmt.Errorf("no response for %s", downloadStallTimeout)
+		}
 		return err
 	}
 	defer resp.Body.Close()
@@ -518,6 +558,7 @@ func downloadFileTo(url, dest string, p *progress) error {
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			watchdog.Reset(downloadStallTimeout)
 			if _, werr := f.Write(buf[:n]); werr != nil {
 				return werr
 			}
@@ -535,6 +576,9 @@ func downloadFileTo(url, dest string, p *progress) error {
 			break
 		}
 		if rerr != nil {
+			if stalled.Load() {
+				return fmt.Errorf("download stalled: no data for %s", downloadStallTimeout)
+			}
 			return rerr
 		}
 	}

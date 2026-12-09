@@ -2,6 +2,11 @@
 
 All notable changes to podcast2markdown are documented here.
 
+## [Unreleased]
+
+### Fixed
+- Podcast audio downloads no longer hang forever: the server must answer within 30 seconds and data must keep arriving, or the download is retried
+
 ## [0.1.0] - 2026-08-23
 
 First tagged release. Ships a `darwin/arm64` binary; other platforms build from source.
