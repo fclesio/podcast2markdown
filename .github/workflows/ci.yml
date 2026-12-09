@@ -1,0 +1,56 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Tests use the nocgo stub, so they need no whisper build.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet
+        run: go vet -tags nocgo ./...
+
+      - name: Test
+        run: go test -tags nocgo -race -count=1 ./...
+
+  build:
+    # The real binary links whisper.cpp through CGo; the tests above never
+    # compile that code, so build it here to catch breakage before a release.
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install build tools
+        run: brew install cmake just
+
+      - name: Cache whisper.cpp build
+        uses: actions/cache@v4
+        with:
+          path: third_party/whisper.cpp
+          key: whisper-${{ runner.os }}-${{ hashFiles('justfile') }}
+
+      - name: Build
+        run: just libs build
+
+      - name: Smoke test
+        run: ./podcast2markdown --version

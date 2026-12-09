@@ -11,6 +11,7 @@ All notable changes to podcast2markdown are documented here.
 
 ### Changed
 - The whisper model is loaded once per run instead of once per item. With the `medium` model, three short files went from about 13 seconds to 7: only the first item pays the 4-second load
+- Every push and pull request now runs vet and tests, plus a full build with whisper.cpp on macOS, so a broken build is caught before a release
 
 ### Fixed
 - With several inputs, the `/pod2md` hint is printed once at the end instead of after every item
