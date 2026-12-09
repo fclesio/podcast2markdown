@@ -2,7 +2,9 @@
 
 All notable changes to podcast2markdown are documented here.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-09
+
+Built for long lists: many inputs per run, failures that do not stop the run, and resuming where a run stopped. Also fixes Spotify links, which had stopped working.
 
 ### Added
 - Process many items in one run: pass several links or files, or a list with `--from-file <file>` (one per line, `#` comments, `-` for stdin). Progress shows `[n/total]` per item
