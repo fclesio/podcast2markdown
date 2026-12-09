@@ -7,6 +7,7 @@ All notable changes to podcast2markdown are documented here.
 ### Fixed
 - Long titles with accented letters no longer fail with `illegal byte sequence`: folder names are now cut between characters, not inside one
 - `--llm` no longer fails silently: the program checks up front that Ollama is running and has the model, and warns when paragraphs could not be cleaned during the run
+- YouTube subtitles are only used in the language the video is spoken in. Before, a video with no language in its metadata was treated as English, and YouTube's automatic translations (into `pt` or `en`) counted as subtitles, so a Portuguese video could come out as an English machine translation. The spoken language now also comes from YouTube's original-caption marker, regional codes such as `en-US` are reduced to `en`, and uploaded subtitles are preferred over automatic ones
 
 ## [0.2.0] - 2026-12-09
 

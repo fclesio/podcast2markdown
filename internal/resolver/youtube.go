@@ -89,7 +89,7 @@ func YouTubeMeta(videoURL string) (*content.Item, bool, error) {
 		Type:        content.TypeYouTube,
 		Title:       info.Title,
 		Description: info.Description,
-		Language:    info.Language,
+		Language:    originalLanguage(info),
 		DurationMs:  int64(info.Duration * 1000),
 		VideoID:     info.ID,
 		VideoURL:    videoURL,
@@ -115,53 +115,72 @@ func YouTubeMeta(videoURL string) (*content.Item, bool, error) {
 	return item, hasCaptions, nil
 }
 
-// hasCaptionsForLang returns true if manual or auto captions exist for the given language or common fallbacks.
-func hasCaptionsForLang(subs, autoSubs map[string][]ytSub, lang string) bool {
-	candidates := []string{lang, lang + "-orig", "pt", "pt-orig", "en", "en-orig"}
-	for _, c := range candidates {
-		if c == "" || c == "-orig" {
-			continue
-		}
-		if _, ok := subs[c]; ok {
-			return true
-		}
-		if _, ok := autoSubs[c]; ok {
-			return true
-		}
+// normalizeLang reduces a language tag to its base code: "en-US" -> "en",
+// "pt_BR" -> "pt". Whisper and the caption lookup both expect the base code.
+func normalizeLang(l string) string {
+	l = strings.ToLower(strings.TrimSpace(l))
+	if i := strings.IndexAny(l, "-_"); i > 0 {
+		l = l[:i]
 	}
-	return false
+	return l
 }
 
-// DownloadCaptions downloads the best available captions as SRT to outDir.
-// Tries manual captions first, then auto-generated. Returns the SRT file path.
-// When lang is empty or "auto", tries pt-orig, pt, en-orig, en in order.
-func DownloadCaptions(videoURL, outDir, lang string) (string, error) {
-	var tryLangs []string
-	if lang == "" || lang == "auto" {
-		tryLangs = []string{"pt-orig", "pt", "en-orig", "en"}
-	} else {
-		seen := map[string]bool{}
-		for _, l := range []string{lang, lang + "-orig", "en-orig", "en"} {
-			if !seen[l] {
-				seen[l] = true
-				tryLangs = append(tryLangs, l)
-			}
+// originalLanguage returns the spoken language of a video: the language
+// yt-dlp reports, else the one YouTube marks as the original ("xx-orig") of
+// its automatic captions, else "" (unknown, whisper detects it).
+func originalLanguage(info ytDlpInfo) string {
+	if info.Language != "" {
+		return normalizeLang(info.Language)
+	}
+	for k := range info.AutoSubs {
+		if strings.HasSuffix(k, "-orig") {
+			return normalizeLang(strings.TrimSuffix(k, "-orig"))
 		}
 	}
+	return ""
+}
 
-	capsBase := outDir + "/caps"
-	for _, l := range tryLangs {
-		for _, flag := range []string{"--write-auto-sub", "--write-sub"} {
-			cmd := ytdlp(flag, "--sub-lang", l, "--sub-format", "srt",
-				"--skip-download", "--no-playlist", "-o", capsBase, videoURL)
-			_ = cmd.Run()
-			matches, _ := filepath.Glob(capsBase + "*.srt")
-			if len(matches) > 0 {
-				return matches[0], nil
-			}
+// hasCaptionsForLang reports whether captions exist in the spoken language.
+// YouTube offers automatic translations into many languages, so captions in
+// any other language would be a machine translation, not a transcript; when
+// the language is unknown no captions are used and whisper runs instead.
+func hasCaptionsForLang(subs, autoSubs map[string][]ytSub, lang string) bool {
+	if lang == "" {
+		return false
+	}
+	for k := range subs {
+		if normalizeLang(k) == lang {
+			return true
 		}
 	}
-	return "", fmt.Errorf("no captions found for %v", tryLangs)
+	_, orig := autoSubs[lang+"-orig"]
+	_, auto := autoSubs[lang]
+	return orig || auto
+}
+
+// DownloadCaptions downloads captions in lang, the spoken language, as SRT to
+// outDir: uploaded captions first, then YouTube's automatic ones. It never
+// falls back to another language. Returns the SRT file path.
+func DownloadCaptions(videoURL, outDir, lang string) (string, error) {
+	if lang == "" || lang == "auto" {
+		return "", fmt.Errorf("spoken language unknown, not using captions")
+	}
+	tries := []struct{ flag, langs string }{
+		{"--write-sub", "^" + regexp.QuoteMeta(lang) + "([-_].*)?$"},
+		{"--write-auto-sub", lang + "-orig"},
+		{"--write-auto-sub", lang},
+	}
+	capsBase := outDir + "/caps"
+	for _, t := range tries {
+		cmd := ytdlp(t.flag, "--sub-langs", t.langs, "--sub-format", "srt",
+			"--skip-download", "--no-playlist", "-o", capsBase, videoURL)
+		_ = cmd.Run()
+		matches, _ := filepath.Glob(capsBase + "*.srt")
+		if len(matches) > 0 {
+			return matches[0], nil
+		}
+	}
+	return "", fmt.Errorf("no %s captions found", lang)
 }
 
 // DownloadYTVideo downloads the best video+audio stream as MP4 to the exact path provided.

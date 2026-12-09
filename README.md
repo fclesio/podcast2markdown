@@ -113,7 +113,7 @@ The program works out what you gave it:
 
 ### A YouTube video
 
-If the video already has subtitles, those are used, because they are faster and usually more accurate. If it has none, the audio is transcribed instead.
+If the video already has subtitles in the language it is spoken in, those are used, because they are faster and usually more accurate. YouTube also offers automatic translations of subtitles into many languages; those are never used, since they would give you a translation instead of what was said. If there are no subtitles in the spoken language, or that language is unknown, the audio is transcribed instead.
 
 ```bash
 ./podcast2markdown "https://www.youtube.com/watch?v=fij_ixfjiZE"

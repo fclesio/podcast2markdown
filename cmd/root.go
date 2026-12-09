@@ -359,11 +359,7 @@ func runYouTube(videoURL, base string) (err error) {
 	if hasCaptions && !flagForceWhisper {
 		p := newProgress("captions")
 		p.set("downloading")
-		lang := item.Language
-		if lang == "" {
-			lang = "en"
-		}
-		srtPath, err := resolver.DownloadCaptions(videoURL, outDir, lang)
+		srtPath, err := resolver.DownloadCaptions(videoURL, outDir, item.Language)
 		if err == nil {
 			data, rerr := os.ReadFile(srtPath)
 			if rerr == nil {
