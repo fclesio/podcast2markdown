@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -183,7 +185,7 @@ func runYouTube(videoURL, base string) (err error) {
 	}
 	p.done(item.Title)
 
-	outDir := filepath.Join(base, sanitizePath(item.Title))
+	outDir := filepath.Join(base, itemDirName(item.Title, item.VideoID))
 	cleanupOut, err := prepareOutDir(outDir)
 	if err != nil {
 		return err
@@ -332,7 +334,11 @@ func runSpotify(spotifyURL, base string) error {
 
 // runPodcastItem handles download + transcription for a resolved podcast item.
 func runPodcastItem(item *content.Item, base string) (err error) {
-	outDir := filepath.Join(base, sanitizePath(item.ShowName+"_"+item.Title))
+	id := item.SpotifyID
+	if id == "" {
+		id = shortHash(item.GUID + item.EnclosureURL)
+	}
+	outDir := filepath.Join(base, itemDirName(item.ShowName+"_"+item.Title, id))
 	cleanupOut, err := prepareOutDir(outDir)
 	if err != nil {
 		return err
@@ -410,7 +416,11 @@ func runLocalFile(filePath, base string) (err error) {
 		item.Language = flagLang
 	}
 
-	outDir := filepath.Join(base, sanitizePath(titleBase))
+	id, err := fileID(abs)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", filePath, err)
+	}
+	outDir := filepath.Join(base, itemDirName(titleBase, id))
 	cleanupOut, err := prepareOutDir(outDir)
 	if err != nil {
 		return err
@@ -664,6 +674,53 @@ func copyFile(src, dst string) error {
 	defer out.Close()
 	_, err = io.Copy(out, in)
 	return err
+}
+
+// itemDirName is the folder name for one item: its title followed by "__" and
+// an ID that is stable for the same source (YouTube video ID, Spotify episode
+// ID, or a hash of a local file's contents). Two items with the same title get
+// different folders, and the same item always lands in the same folder.
+func itemDirName(title, id string) string {
+	t, i := sanitizePath(title), sanitizeID(id)
+	switch {
+	case i == "":
+		return t
+	case t == "":
+		return i
+	}
+	return t + "__" + i
+}
+
+// sanitizeID keeps only the characters IDs are made of.
+func sanitizeID(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// shortHash returns the first 10 hex characters of the SHA-256 of s.
+func shortHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])[:10]
+}
+
+// fileID identifies a local file by its contents, so a renamed or moved copy
+// keeps the same folder.
+func fileID(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil))[:10], nil
 }
 
 func sanitizePath(s string) string {

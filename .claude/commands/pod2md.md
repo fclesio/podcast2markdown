@@ -136,4 +136,4 @@ Trimmed ranges are reported in the appendix `## Trimmed Segments` as `[HH:MM:SS�
 
 Write the summary to the same directory as the transcript, named `summary_<format>.md`. Overwrite without prompt.
 
-Example: transcript at `podcast2markdown-output/KnowledgeProject_ArtofClearThinking/transcript.md` → write to `podcast2markdown-output/KnowledgeProject_ArtofClearThinking/summary_summary.md`.
+Example: transcript at `podcast2markdown-output/The_Knowledge_Project_The_Art_of_Clear_Thinking__4rOoJ6Egrf8K2IrywzwOMk/transcript.md` → write to `podcast2markdown-output/The_Knowledge_Project_The_Art_of_Clear_Thinking__4rOoJ6Egrf8K2IrywzwOMk/summary_summary.md`.

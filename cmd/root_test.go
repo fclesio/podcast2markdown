@@ -136,3 +136,33 @@ func TestEnclosureExt(t *testing.T) {
 		}
 	}
 }
+
+func TestItemDirName(t *testing.T) {
+	cases := []struct {
+		title, id, want string
+	}{
+		{"Hello: World!", "fij_ixfjiZE", "Hello_World__fij_ixfjiZE"},
+		{"Hello: World!", "a-b/c", "Hello_World__a-bc"},
+		{"Hello World", "", "Hello_World"},
+		{"!!!", "26oID8OpccbtqB5Ai98Wme", "26oID8OpccbtqB5Ai98Wme"},
+	}
+	for _, tc := range cases {
+		if got := itemDirName(tc.title, tc.id); got != tc.want {
+			t.Errorf("itemDirName(%q, %q) = %q, want %q", tc.title, tc.id, got, tc.want)
+		}
+	}
+}
+
+func TestFileIDFollowsContents(t *testing.T) {
+	dir := t.TempDir()
+	a, b, c := filepath.Join(dir, "a.mp3"), filepath.Join(dir, "b.mp3"), filepath.Join(dir, "c.mp3")
+	os.WriteFile(a, []byte("same"), 0644)
+	os.WriteFile(b, []byte("same"), 0644)
+	os.WriteFile(c, []byte("other"), 0644)
+	ida, _ := fileID(a)
+	idb, _ := fileID(b)
+	idc, _ := fileID(c)
+	if len(ida) != 10 || ida != idb || ida == idc {
+		t.Fatalf("ids: a=%q b=%q c=%q", ida, idb, idc)
+	}
+}

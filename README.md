@@ -196,13 +196,15 @@ Every run makes its own folder with everything in it:
 
 ```
 podcast2markdown-output/
-  <Title_Of_The_Episode>/
+  <Title_Of_The_Episode>__<id>/
     transcript.md       always
     metadata.json       always
     episode.*           Spotify, only with --save-media
     audio.*             YouTube, only with --save-media
     video.mp4           YouTube, only with --download-video
 ```
+
+The `<id>` at the end of the folder name tells items apart: the YouTube video ID, the Spotify episode ID, or for a file on your computer a short fingerprint of its contents. Two videos with the same title get their own folders, and the same episode always goes to the same folder.
 
 Running the same episode twice replaces the old folder without asking. If a run fails, the folder it just created is removed, so you are not left with half-finished results.
 
@@ -258,8 +260,8 @@ Running the same episode twice replaces the old folder without asking. If a run 
 ## Summarising a transcript
 
 ```
-/pod2md output/<Title_Of_The_Episode>/transcript.md
-/pod2md output/<Title_Of_The_Episode>/transcript.md --format deep
+/pod2md output/<Title_Of_The_Episode>__<id>/transcript.md
+/pod2md output/<Title_Of_The_Episode>__<id>/transcript.md --format deep
 ```
 
 `tldr` gives you a few lines, `summary` is the default, and `deep` is a long one. The summary comes back in the language of the episode, taken from `metadata.json`. English, Brazilian Portuguese, and German are the ones supported.
