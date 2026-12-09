@@ -177,6 +177,10 @@ func resolveOutputBase() string {
 }
 
 func run(cmd *cobra.Command, args []string) error {
+	// Arguments were valid; from here on an error is about the input or the
+	// network, and the usage text would only bury it.
+	cmd.SilenceUsage = true
+
 	inputs := args
 	if flagFromFile != "" {
 		list, err := readInputList(flagFromFile)

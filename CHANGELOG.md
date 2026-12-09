@@ -11,6 +11,7 @@ All notable changes to podcast2markdown are documented here.
 - **Breaking:** output folders are now named `<Title>__<id>` (YouTube video ID, Spotify episode ID, or a fingerprint of a local file), so items with the same title no longer overwrite each other. Re-running an episode processed by an older version creates a new folder next to the old one
 
 ### Fixed
+- An error while processing an item no longer prints the full usage text after the error message
 - Podcast audio downloads no longer hang forever: the server must answer within 30 seconds and data must keep arriving, or the download is retried
 - A failed run no longer leaves an empty or half-written folder behind. Folders from earlier runs are left alone
 - `--save-media` on YouTube now keeps the audio as `audio.<ext>`, as documented, instead of downloading the whole video. It also works when the transcript came from subtitles, and `--download-video` together with `--save-media` no longer downloads the video twice. When only `--download-video` is set, the saved video is transcribed directly instead of fetching the audio a second time
