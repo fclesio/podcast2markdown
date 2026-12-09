@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/fclesio/podcast2markdown/internal/audio"
 	"github.com/fclesio/podcast2markdown/internal/captions"
@@ -893,8 +894,15 @@ func sanitizePath(s string) string {
 		}
 	}
 	out := b.String()
+	// Cap the length in bytes, but only cut between characters: cutting
+	// inside an accented letter leaves invalid UTF-8, and macOS refuses to
+	// create a folder with that name ("illegal byte sequence").
 	if len(out) > 180 {
-		out = out[:180]
+		cut := 180
+		for cut > 0 && !utf8.RuneStart(out[cut]) {
+			cut--
+		}
+		out = out[:cut]
 	}
 	return strings.Trim(out, "_")
 }

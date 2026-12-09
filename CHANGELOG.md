@@ -2,6 +2,11 @@
 
 All notable changes to podcast2markdown are documented here.
 
+## [Unreleased]
+
+### Fixed
+- Long titles with accented letters no longer fail with `illegal byte sequence`: folder names are now cut between characters, not inside one
+
 ## [0.2.0] - 2026-12-09
 
 Built for long lists: many inputs per run, failures that do not stop the run, and resuming where a run stopped. Also fixes Spotify links, which had stopped working.

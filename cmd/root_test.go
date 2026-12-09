@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestSpotifyEpisodeID(t *testing.T) {
@@ -308,6 +310,19 @@ func TestParseSpotifyPage(t *testing.T) {
 		title, show := parseSpotifyPage(tc.page)
 		if title != tc.title || show != tc.show {
 			t.Errorf("%s: got (%q, %q), want (%q, %q)", tc.name, title, show, tc.title, tc.show)
+		}
+	}
+}
+
+func TestSanitizePathKeepsLongAccentedTitlesValid(t *testing.T) {
+	for pad := 0; pad < 4; pad++ {
+		title := strings.Repeat("x", pad) + strings.Repeat("ação", 60)
+		got := sanitizePath(title)
+		if !utf8.ValidString(got) || len(got) > 180 {
+			t.Errorf("pad=%d: invalid or too long name (%d bytes, valid=%v)", pad, len(got), utf8.ValidString(got))
+		}
+		if err := os.Mkdir(filepath.Join(t.TempDir(), got+"__abcdefghijk"), 0755); err != nil {
+			t.Errorf("pad=%d: %v", pad, err)
 		}
 	}
 }
