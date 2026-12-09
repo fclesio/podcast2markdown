@@ -146,3 +146,34 @@ func itunesSearch(params map[string]string) ([]itunesResult, error) {
 	}
 	return out.Results, nil
 }
+
+var itunesLookupURL = "https://itunes.apple.com/lookup"
+
+// LookupShowFeed returns the RSS feed of a show by its Apple Podcasts ID,
+// the number after "id" in a podcasts.apple.com link.
+func LookupShowFeed(showID string) (string, error) {
+	client := &http.Client{Timeout: 15 * time.Second}
+	req, err := http.NewRequest("GET", itunesLookupURL+"?id="+url.QueryEscape(showID), nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", useragent.String)
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("iTunes lookup returned %d", resp.StatusCode)
+	}
+	var out itunesResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", fmt.Errorf("decode iTunes lookup: %w", err)
+	}
+	for _, r := range out.Results {
+		if r.FeedURL != "" {
+			return r.FeedURL, nil
+		}
+	}
+	return "", fmt.Errorf("Apple Podcasts show %s has no public RSS feed", showID)
+}

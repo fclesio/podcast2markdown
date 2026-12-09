@@ -85,6 +85,8 @@ func defaultModelPath() string {
 var (
 	reYouTube = regexp.MustCompile(`(?i)(youtu\.be/|youtube\.com/(watch|shorts|live|embed))`)
 	reSpotify = regexp.MustCompile(`open\.spotify\.com/episode/([A-Za-z0-9]+)`)
+	reApple   = regexp.MustCompile(`(?i)podcasts\.apple\.com/.*/id(\d+)`)
+	reAppleEp = regexp.MustCompile(`[?&]i=(\d+)`)
 	reYTID    = regexp.MustCompile(`(?i)(?:[?&]v=|youtu\.be/|/(?:shorts|live|embed)/)([A-Za-z0-9_-]{11})`)
 )
 
@@ -319,13 +321,20 @@ func runOne(input, base string) error {
 			return err
 		}
 		return runSpotify(input, base)
+	case reApple.MatchString(input):
+		if m := reAppleEp.FindStringSubmatch(input); m != nil {
+			if err := checkDone(base, m[1]); err != nil {
+				return err
+			}
+		}
+		return runApple(input, base)
 	case strings.HasPrefix(input, "http://") || strings.HasPrefix(input, "https://"):
-		return fmt.Errorf("bare HTTP URL not supported. For Spotify episodes, use a Spotify URL with --rss <feed-url>. For RSS feeds without a Spotify URL, use a Spotify episode link or process the MP3 locally.")
+		return fmt.Errorf("this kind of link is not supported: use a YouTube, Spotify or Apple Podcasts episode link, or download the audio and pass the file")
 	default:
 		if _, err := os.Stat(input); err == nil {
 			return runLocalFile(input, base)
 		}
-		return fmt.Errorf("unrecognized input: %q — provide a YouTube URL, Spotify episode URL, local audio file path, or bare YouTube video ID", input)
+		return fmt.Errorf("unrecognized input: %q — provide a YouTube URL, Spotify or Apple Podcasts episode URL, local audio file path, or bare YouTube video ID", input)
 	}
 }
 
@@ -490,12 +499,82 @@ func runSpotify(spotifyURL, base string) error {
 	}
 	p.done(item.Title)
 
-	return runPodcastItem(item, base)
+	return runPodcastItem(item, base, episodeID)
+}
+
+// runApple handles a podcasts.apple.com episode link: the show's feed comes
+// from the iTunes lookup by show ID, the episode title from the episode page
+// (Apple's API does not look up episodes by ID), and the episode itself is
+// then matched in the feed like a Spotify one.
+func runApple(appleURL, base string) error {
+	show := reApple.FindStringSubmatch(appleURL)
+	ep := reAppleEp.FindStringSubmatch(appleURL)
+	if show == nil || ep == nil {
+		return fmt.Errorf("this Apple Podcasts link points to a show, not an episode: open the episode and copy its link (it has ?i=<number>)")
+	}
+
+	p := newProgress("fetch")
+	p.set("apple podcasts page")
+	page, err := fetchPage(appleURL)
+	if err != nil {
+		p.fail()
+		return fmt.Errorf("Apple Podcasts page: %w", err)
+	}
+	title := strings.TrimSpace(htmlpkg.UnescapeString(metaContent(page, "og:title")))
+	if title == "" {
+		p.fail()
+		return fmt.Errorf("could not read the episode title from the Apple Podcasts page")
+	}
+	p.set(fmt.Sprintf("matched %q", title))
+
+	rssURL := flagRSS
+	if rssURL == "" {
+		rssURL, err = resolver.LookupShowFeed(show[1])
+		if err != nil {
+			p.fail()
+			return fmt.Errorf("find the show's feed: %w\nPass it manually with --rss <feed-url>.", err)
+		}
+	}
+	p.set(fmt.Sprintf("RSS %s", rssURL))
+	item, err := resolver.FetchAndMatch(rssURL, title, time.Time{})
+	if err != nil {
+		p.fail()
+		return fmt.Errorf("RSS: %w", err)
+	}
+	item.Origin = "apple"
+	item.SourceURL = appleURL
+	item.RSSURL = rssURL
+	if flagLang != "" {
+		item.Language = flagLang
+	}
+	p.done(item.Title)
+
+	return runPodcastItem(item, base, ep[1])
+}
+
+// fetchPage downloads up to 512 KiB of a web page.
+func fetchPage(pageURL string) (string, error) {
+	client := &http.Client{Timeout: 15 * time.Second}
+	req, err := http.NewRequest("GET", pageURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", useragent.String)
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
+	return string(body), err
 }
 
 // runPodcastItem handles download + transcription for a resolved podcast item.
-func runPodcastItem(item *content.Item, base string) (err error) {
-	id := item.SpotifyID
+// id names the item's folder; empty falls back to a hash of the episode.
+func runPodcastItem(item *content.Item, base, id string) (err error) {
 	if id == "" {
 		id = shortHash(item.GUID + item.EnclosureURL)
 	}

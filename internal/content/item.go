@@ -43,6 +43,11 @@ type Item struct {
 	GUID          string
 	ShowCoverURL  string
 	EnclosureType string
+	// Origin says where a podcast item came from: "spotify" (default when
+	// empty) or "apple". SourceURL is the link that was given, when it is not
+	// a Spotify link.
+	Origin    string
+	SourceURL string
 
 	// YouTube-specific
 	ChannelName  string

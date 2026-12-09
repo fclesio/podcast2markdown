@@ -326,3 +326,17 @@ func TestSanitizePathKeepsLongAccentedTitlesValid(t *testing.T) {
 		}
 	}
 }
+
+func TestAppleLinks(t *testing.T) {
+	ep := "https://podcasts.apple.com/us/podcast/the-character-traits/id332516054?i=1000534711721&uo=4"
+	if m := reApple.FindStringSubmatch(ep); m == nil || m[1] != "332516054" {
+		t.Errorf("show id: %v", m)
+	}
+	if m := reAppleEp.FindStringSubmatch(ep); m == nil || m[1] != "1000534711721" {
+		t.Errorf("episode id: %v", m)
+	}
+	show := "https://podcasts.apple.com/br/podcast/some-show/id332516054"
+	if !reApple.MatchString(show) || reAppleEp.MatchString(show) {
+		t.Error("a show link matches the show pattern but has no episode id")
+	}
+}

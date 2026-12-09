@@ -97,3 +97,25 @@ func TestDiscoverFeedURL_NotFound(t *testing.T) {
 		t.Error("expected error when nothing found")
 	}
 }
+
+func TestLookupShowFeed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("id") != "332516054" {
+			w.Write([]byte(`{"resultCount":0,"results":[]}`))
+			return
+		}
+		w.Write([]byte(`{"resultCount":1,"results":[{"collectionName":"The Art of Manliness","feedUrl":"https://rss.art19.com/the-art-of-manliness"}]}`))
+	}))
+	defer srv.Close()
+	old := itunesLookupURL
+	itunesLookupURL = srv.URL
+	defer func() { itunesLookupURL = old }()
+
+	feed, err := LookupShowFeed("332516054")
+	if err != nil || feed != "https://rss.art19.com/the-art-of-manliness" {
+		t.Fatalf("got %q, %v", feed, err)
+	}
+	if _, err := LookupShowFeed("1"); err == nil {
+		t.Fatal("want error for an unknown show")
+	}
+}

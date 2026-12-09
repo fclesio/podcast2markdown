@@ -107,6 +107,7 @@ The program works out what you gave it:
 |---|---|
 | `https://youtube.com/watch?v=...` or `https://youtu.be/...` | YouTube video |
 | `https://open.spotify.com/episode/...` | Spotify podcast episode |
+| `https://podcasts.apple.com/.../id...?i=...` | Apple Podcasts episode |
 | `./episode.mp3` | Audio file on your computer |
 
 ## Examples
@@ -151,6 +152,14 @@ To keep the audio file afterwards:
 ```bash
 ./podcast2markdown "https://open.spotify.com/episode/26oID8OpccbtqB5Ai98Wme" \
   --save-media
+```
+
+### An Apple Podcasts episode
+
+Open the episode (not the show) and copy its link; it ends in `?i=<number>`. The program finds the show's feed through Apple and the episode in it:
+
+```bash
+./podcast2markdown "https://podcasts.apple.com/us/podcast/the-character-traits-that-drive-optimal-performance/id332516054?i=1000534711721"
 ```
 
 ### An audio file on your computer
@@ -213,7 +222,7 @@ Works for English, Brazilian Portuguese, and German. Before anything is transcri
 | `--block-words` | `200` | Roughly how many words to put in each paragraph |
 | `--force` | `false` | Process items again even when their folder already has a finished transcript |
 | `--from-file` | none | Text file with one link or path per line. Blank lines and `#` lines are skipped. `-` reads from stdin |
-| `--rss` | none | The show's feed address, for when the Spotify lookup does not find it |
+| `--rss` | none | The show's feed address, for when the Spotify or Apple Podcasts lookup does not find it |
 | `--force-whisper` | `false` | Transcribe the audio even when YouTube subtitles are available |
 | `--llm` | none | Name of the Ollama model to clean up the text. Off unless you set it |
 | `--llm-concurrency` | `4` | How many chunks to clean up at the same time |
@@ -265,7 +274,7 @@ If an item already has a finished folder (with `transcript.md` and `metadata.jso
 ```json
 {
   "title": "...",
-  "source": "youtube | spotify | local",
+  "source": "youtube | spotify | apple | local",
   "url": "...",
   "rss": "...",
   "show_or_channel": "...",

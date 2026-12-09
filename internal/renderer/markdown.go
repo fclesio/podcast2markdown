@@ -84,6 +84,8 @@ func writeHeader(b *strings.Builder, item *content.Item) {
 	case content.TypePodcast:
 		if item.SpotifyURL != "" {
 			b.WriteString("**URL:** " + item.SpotifyURL + "\n")
+		} else if item.SourceURL != "" {
+			b.WriteString("**URL:** " + item.SourceURL + "\n")
 		}
 		if item.RSSURL != "" {
 			b.WriteString("**RSS:** " + item.RSSURL + "\n")

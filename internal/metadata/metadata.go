@@ -40,11 +40,17 @@ func Build(item *content.Item, segments []transcriber.Segment, model string) *Fi
 		source = "youtube"
 	case content.TypePodcast:
 		source = "spotify"
+		if item.Origin != "" {
+			source = item.Origin
+		}
 	}
 
 	url := item.VideoURL
 	if url == "" {
 		url = item.SpotifyURL
+	}
+	if url == "" {
+		url = item.SourceURL
 	}
 
 	showOrChannel := item.ShowName
