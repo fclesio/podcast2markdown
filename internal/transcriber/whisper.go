@@ -27,7 +27,13 @@ func Transcribe(modelPath, wavPath, lang string, verbose bool) ([]Segment, error
 	if ctx == nil {
 		return nil, fmt.Errorf("failed to load model: %s", modelPath)
 	}
-	defer ctx.Whisper_free()
+	defer func() {
+		// Freeing the model prints "ggml_metal_free: deallocating" to
+		// stderr, which would break the progress line.
+		restore := suppressFd2If(!verbose)
+		ctx.Whisper_free()
+		restore()
+	}()
 
 	params := ctx.Whisper_full_default_params(whisper.SAMPLING_GREEDY)
 	params.SetThreads(runtime.NumCPU())
