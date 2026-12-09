@@ -164,7 +164,7 @@ func run(cmd *cobra.Command, args []string) error {
 }
 
 // runYouTube handles any youtube.com or youtu.be URL.
-func runYouTube(videoURL, base string) error {
+func runYouTube(videoURL, base string) (err error) {
 	if err := resolver.CheckYtDlp(); err != nil {
 		return err
 	}
@@ -182,9 +182,11 @@ func runYouTube(videoURL, base string) error {
 	p.done(item.Title)
 
 	outDir := filepath.Join(base, sanitizePath(item.Title))
-	if err := os.MkdirAll(outDir, 0755); err != nil {
-		return fmt.Errorf("create output dir: %w", err)
+	cleanupOut, err := prepareOutDir(outDir)
+	if err != nil {
+		return err
 	}
+	defer cleanupOut(&err)
 
 	var segments []transcriber.Segment
 	if hasCaptions && !flagForceWhisper {
@@ -315,11 +317,13 @@ func runSpotify(spotifyURL, base string) error {
 }
 
 // runPodcastItem handles download + transcription for a resolved podcast item.
-func runPodcastItem(item *content.Item, base string) error {
+func runPodcastItem(item *content.Item, base string) (err error) {
 	outDir := filepath.Join(base, sanitizePath(item.ShowName+"_"+item.Title))
-	if err := os.MkdirAll(outDir, 0755); err != nil {
-		return fmt.Errorf("create output dir: %w", err)
+	cleanupOut, err := prepareOutDir(outDir)
+	if err != nil {
+		return err
 	}
+	defer cleanupOut(&err)
 
 	mediaPath := filepath.Join(outDir, "episode.mp3")
 	p := newProgress("download")
@@ -349,7 +353,7 @@ func runPodcastItem(item *content.Item, base string) error {
 }
 
 // runLocalFile transcribes a local audio file.
-func runLocalFile(filePath, base string) error {
+func runLocalFile(filePath, base string) (err error) {
 	abs, err := filepath.Abs(filePath)
 	if err != nil {
 		return err
@@ -364,9 +368,11 @@ func runLocalFile(filePath, base string) error {
 	}
 
 	outDir := filepath.Join(base, sanitizePath(titleBase))
-	if err := os.MkdirAll(outDir, 0755); err != nil {
-		return fmt.Errorf("create output dir: %w", err)
+	cleanupOut, err := prepareOutDir(outDir)
+	if err != nil {
+		return err
 	}
+	defer cleanupOut(&err)
 
 	if flagSaveMedia {
 		dst := filepath.Join(outDir, filepath.Base(filePath))
@@ -383,6 +389,23 @@ func runLocalFile(filePath, base string) error {
 	}
 
 	return finalise(item, segments, outDir)
+}
+
+// prepareOutDir creates an item's output folder. The returned cleanup removes
+// the folder again when the run fails and the folder did not exist before, so
+// a failed run leaves no empty or half-written folder behind. A folder from an
+// earlier run is never removed. Call it as `defer cleanup(&err)`.
+func prepareOutDir(dir string) (func(*error), error) {
+	_, statErr := os.Stat(dir)
+	existed := statErr == nil
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return nil, fmt.Errorf("create output dir: %w", err)
+	}
+	return func(runErr *error) {
+		if *runErr != nil && !existed {
+			os.RemoveAll(dir)
+		}
+	}, nil
 }
 
 // ensureModel resolves the model path and auto-downloads the default base

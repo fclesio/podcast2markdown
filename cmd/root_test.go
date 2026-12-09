@@ -76,3 +76,44 @@ func TestResolveOutputBase(t *testing.T) {
 		t.Errorf("default: got %q want %q", got, defaultOutputDir)
 	}
 }
+
+func TestPrepareOutDirRemovesNewFolderOnFailure(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Episode")
+	cleanup, err := prepareOutDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "partial.mp3"), []byte("x"), 0644)
+	runErr := os.ErrDeadlineExceeded
+	cleanup(&runErr)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("new folder should be removed after a failed run, stat err = %v", err)
+	}
+}
+
+func TestPrepareOutDirKeepsFolderOnSuccess(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Episode")
+	cleanup, err := prepareOutDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var runErr error
+	cleanup(&runErr)
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("folder should stay after a successful run: %v", err)
+	}
+}
+
+func TestPrepareOutDirKeepsExistingFolderOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "transcript.md"), []byte("old"), 0644)
+	cleanup, err := prepareOutDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runErr := os.ErrDeadlineExceeded
+	cleanup(&runErr)
+	if _, err := os.Stat(filepath.Join(dir, "transcript.md")); err != nil {
+		t.Fatalf("folder from an earlier run must not be removed: %v", err)
+	}
+}

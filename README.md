@@ -204,7 +204,7 @@ podcast2markdown-output/
     video.mp4           YouTube, only with --download-video
 ```
 
-Running the same episode twice replaces the old folder without asking.
+Running the same episode twice replaces the old folder without asking. If a run fails, the folder it just created is removed, so you are not left with half-finished results.
 
 `transcript.md` looks like this:
 

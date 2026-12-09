@@ -6,6 +6,7 @@ All notable changes to podcast2markdown are documented here.
 
 ### Fixed
 - Podcast audio downloads no longer hang forever: the server must answer within 30 seconds and data must keep arriving, or the download is retried
+- A failed run no longer leaves an empty or half-written folder behind. Folders from earlier runs are left alone
 
 ## [0.1.0] - 2026-08-23
 
