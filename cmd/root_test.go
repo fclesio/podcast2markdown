@@ -340,3 +340,17 @@ func TestAppleLinks(t *testing.T) {
 		t.Error("a show link matches the show pattern but has no episode id")
 	}
 }
+
+func TestAudioURLExt(t *testing.T) {
+	cases := map[string]string{
+		"https://cdn.example.com/show/ep%2012.mp3?token=x": ".mp3",
+		"https://cdn.example.com/a.M4A":                    ".m4a",
+		"https://example.com/episode/12":                   "",
+		"https://example.com/page.html":                    "",
+	}
+	for in, want := range cases {
+		if got := audioURLExt(in); got != want {
+			t.Errorf("audioURLExt(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

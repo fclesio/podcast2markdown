@@ -108,6 +108,7 @@ The program works out what you gave it:
 | `https://youtube.com/watch?v=...` or `https://youtu.be/...` | YouTube video |
 | `https://open.spotify.com/episode/...` | Spotify podcast episode |
 | `https://podcasts.apple.com/.../id...?i=...` | Apple Podcasts episode |
+| `https://.../episode.mp3` | Direct link to an audio file (`.mp3`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wav`, `.flac`) |
 | `./episode.mp3` | Audio file on your computer |
 
 ## Examples
@@ -160,6 +161,14 @@ Open the episode (not the show) and copy its link; it ends in `?i=<number>`. The
 
 ```bash
 ./podcast2markdown "https://podcasts.apple.com/us/podcast/the-character-traits-that-drive-optimal-performance/id332516054?i=1000534711721"
+```
+
+### A direct link to an audio file
+
+Any link whose address ends in an audio file name is downloaded and transcribed. The folder is named after the file:
+
+```bash
+./podcast2markdown "https://example.com/files/interview.mp3"
 ```
 
 ### An audio file on your computer
@@ -274,7 +283,7 @@ If an item already has a finished folder (with `transcript.md` and `metadata.jso
 ```json
 {
   "title": "...",
-  "source": "youtube | spotify | apple | local",
+  "source": "youtube | spotify | apple | url | local",
   "url": "...",
   "rss": "...",
   "show_or_channel": "...",

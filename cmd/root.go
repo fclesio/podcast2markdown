@@ -328,13 +328,18 @@ func runOne(input, base string) error {
 			}
 		}
 		return runApple(input, base)
+	case (strings.HasPrefix(input, "http://") || strings.HasPrefix(input, "https://")) && audioURLExt(input) != "":
+		if err := checkDone(base, shortHash(input)); err != nil {
+			return err
+		}
+		return runAudioURL(input, base)
 	case strings.HasPrefix(input, "http://") || strings.HasPrefix(input, "https://"):
-		return fmt.Errorf("this kind of link is not supported: use a YouTube, Spotify or Apple Podcasts episode link, or download the audio and pass the file")
+		return fmt.Errorf("this kind of link is not supported: use a YouTube, Spotify or Apple Podcasts episode link, a direct link to an audio file, or a file on your computer")
 	default:
 		if _, err := os.Stat(input); err == nil {
 			return runLocalFile(input, base)
 		}
-		return fmt.Errorf("unrecognized input: %q — provide a YouTube URL, Spotify or Apple Podcasts episode URL, local audio file path, or bare YouTube video ID", input)
+		return fmt.Errorf("unrecognized input: %q — provide a YouTube URL, Spotify or Apple Podcasts episode URL, audio file link, local audio file path, or bare YouTube video ID", input)
 	}
 }
 
@@ -612,16 +617,50 @@ func runPodcastItem(item *content.Item, base, id string) (err error) {
 	return finalise(item, segments, outDir)
 }
 
+// audioExts are the file extensions treated as audio in links.
+var audioExts = map[string]bool{".mp3": true, ".m4a": true, ".mp4": true, ".aac": true,
+	".ogg": true, ".oga": true, ".opus": true, ".wav": true, ".flac": true}
+
+// audioURLExt returns the extension of a link whose path ends in a known
+// audio extension (query strings ignored), else "".
+func audioURLExt(link string) string {
+	u, err := url.Parse(link)
+	if err != nil {
+		return ""
+	}
+	if ext := strings.ToLower(path.Ext(u.Path)); audioExts[ext] {
+		return ext
+	}
+	return ""
+}
+
+// runAudioURL handles a direct link to an audio file. The folder is named
+// after the file name and a hash of the link.
+func runAudioURL(link, base string) error {
+	u, _ := url.Parse(link)
+	name := strings.TrimSuffix(path.Base(u.Path), path.Ext(u.Path))
+	if unescaped, err := url.PathUnescape(name); err == nil {
+		name = unescaped
+	}
+	item := &content.Item{
+		Type:         content.TypePodcast,
+		Title:        name,
+		EnclosureURL: link,
+		Origin:       "url",
+		SourceURL:    link,
+	}
+	if flagLang != "" {
+		item.Language = flagLang
+	}
+	return runPodcastItem(item, base, shortHash(link))
+}
+
 // enclosureExt picks the file extension for a podcast episode: from the
 // enclosure URL when it names a known audio format, else from the MIME type
 // the feed declares, else ".mp3", the most common podcast format.
 func enclosureExt(enclosureURL, mimeType string) string {
-	known := map[string]bool{".mp3": true, ".m4a": true, ".mp4": true, ".aac": true,
-		".ogg": true, ".oga": true, ".opus": true, ".wav": true, ".flac": true}
-	if u, err := url.Parse(enclosureURL); err == nil {
-		if ext := strings.ToLower(path.Ext(u.Path)); known[ext] {
-			return ext
-		}
+	if ext := audioURLExt(enclosureURL); ext != "" {
+		return ext
 	}
 	mime := strings.ToLower(strings.TrimSpace(strings.SplitN(mimeType, ";", 2)[0]))
 	switch mime {

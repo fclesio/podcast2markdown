@@ -6,6 +6,7 @@ All notable changes to podcast2markdown are documented here.
 
 ### Added
 - Apple Podcasts episode links (`podcasts.apple.com/...?i=<id>`): the show feed is found through Apple and the episode matched in it. `metadata.json` reports `"source": "apple"`
+- Direct links to audio files (`.mp3`, `.m4a`, `.aac`, `.ogg`, `.opus`, `.wav`, `.flac`, query strings allowed). `metadata.json` reports `"source": "url"`
 
 ### Changed
 - The whisper model is loaded once per run instead of once per item. With the `medium` model, three short files went from about 13 seconds to 7: only the first item pays the 4-second load
