@@ -1080,12 +1080,6 @@ func sanitizePath(s string) string {
 	return strings.Trim(out, "_")
 }
 
-// scrapeSpotifyTitle fetches the Spotify episode page and extracts <title>.
-func scrapeSpotifyTitle(spotifyURL string) string {
-	title, _ := scrapeSpotifyMeta(spotifyURL)
-	return title
-}
-
 // scrapeSpotifyMeta fetches the Spotify episode page and returns the episode
 // title and the show name.
 func scrapeSpotifyMeta(spotifyURL string) (episodeTitle, showName string) {
